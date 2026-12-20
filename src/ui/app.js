@@ -2667,6 +2667,10 @@ export class StudioApp {
     const { isSecure, hasSerial, hasBle } = checkTransportSupport();
     const busy = this.device.connecting;
     const hasLocalBle = this.device.localBleAvailable;
+    // The hosted web version (GitHub Pages) offers USB only; Bluetooth stays in
+    // the local version started with start.bat.
+    const host = typeof location !== 'undefined' ? location.hostname : '';
+    const bleAllowed = hasLocalBle || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     const canBle = hasLocalBle || (hasBle && isSecure);
     const bleDevices = this.device.localBleDevices || [];
 
@@ -2692,14 +2696,15 @@ export class StudioApp {
               <span class="muted">${L('USBでPCに繋いでいる場合（左手側・マスター側を接続）', 'When connected to the PC by USB (connect the left / central half)')}</span>
               <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
             </button>
-            <button type="button" class="connect-card ${this.device.localBleOpen ? 'active' : ''}" data-action="${hasLocalBle ? 'open-local-ble' : 'connect-ble'}" ${!canBle || busy ? 'disabled' : ''}>
+            ${bleAllowed ? `<button type="button" class="connect-card ${this.device.localBleOpen ? 'active' : ''}" data-action="${hasLocalBle ? 'open-local-ble' : 'connect-ble'}" ${!canBle || busy ? 'disabled' : ''}>
               <strong>${L('📶 Bluetooth接続', '📶 Bluetooth')} ${hasLocalBle ? L('(Windows BLE対応)', '(Windows BLE)') : '(Web BLE)'}</strong>
               <span class="muted">${hasLocalBle
                 ? L('Windowsにペアリング済みのZMKキーボードへ直接接続', 'Connect directly to a ZMK keyboard paired with Windows')
                 : L('ZMK Studio BLEサービス経由でワイヤレス接続', 'Wireless connection via the ZMK Studio BLE service')}</span>
               <span class="pill" ${hasLocalBle ? 'style="border-color:rgba(30,130,76,0.35); color:var(--emerald);"' : ''}>${hasLocalBle ? L('Windowsネイティブ利用可能', 'Windows native available') : (hasBle && isSecure ? L('利用可能', 'Available') : L('Chrome/Edge + localhost必須', 'Requires Chrome/Edge + localhost'))}</span>
-            </button>
+            </button>` : ''}
           </div>
+          ${bleAllowed ? '' : `<p class="muted" style="font-size:11.5px; margin:8px 0 10px;">${L('Web版はUSBケーブル接続のみです。Bluetoothで接続したい場合は、PCで start.bat から起動するローカル版を使ってください。', 'The web version supports USB cable only. To connect over Bluetooth, use the local version started with start.bat on your PC.')}</p>`}
           ${hasLocalBle && this.device.localBleOpen ? `
             <div class="ble-device-panel">
               <div class="row-between" style="margin-bottom:10px;">
@@ -2752,7 +2757,7 @@ export class StudioApp {
               ` : ''}
             </div>
           ` : ''}
-          ${!hasLocalBle && hasBle && isSecure ? `
+          ${bleAllowed && !hasLocalBle && hasBle && isSecure ? `
             <div class="row-between" style="margin-bottom:10px;">
               <span class="muted" style="font-size:11.5px;">${L('デバイス一覧にキーボードが出ない場合:', 'If the keyboard is not listed:')}</span>
               <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''}>${L('全BLEデバイスから選択 (Web BLE)', 'Choose from all BLE devices (Web BLE)')}</button>
