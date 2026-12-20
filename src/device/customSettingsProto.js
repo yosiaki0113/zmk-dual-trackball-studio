@@ -1,0 +1,173 @@
+/**
+ * ZMK Custom Settings (cormoran_custom_settings) Protobuf Codec
+ * Strictly matches cormoran/zmk-feature-custom-settings/proto/cormoran/zmk/custom_settings/custom_settings.proto
+ * Used for live runtime Layer LED color/mode configuration ("pyuron_led").
+ */
+
+import { ProtoReader, ProtoWriter } from './zmkProto.js';
+
+export const CUSTOM_SETTINGS_SUBSYSTEM_ID = 'cormoran_custom_settings';
+export const PYURON_LED_SUBSYSTEM_ID = 'pyuron_led';
+
+export const CS_WRITE_MODE = {
+  MEMORY: 0,
+  PERSIST: 1
+};
+
+export const LAYER_LED_MODES = [
+  { value: 0, label: '消灯（常時点灯なし）', labelEn: 'Off (no steady light)', short: '消灯' },
+  { value: 1, label: '切替時のみ点滅（常時点灯なし）', labelEn: 'Blink on layer switch only', short: '切替時点滅' },
+  { value: 2, label: 'レイヤー常時点灯', labelEn: 'Always on for the layer', short: '常時点灯' }
+];
+
+export const LAYER_LED_COLORS = [
+  { id: 0, name: '消灯', nameEn: 'Off', hex: '#d2d2d7', border: '#86868b', isOff: true },
+  { id: 1, name: '赤', nameEn: 'Red', hex: '#ff3b30', border: '#d70015' },
+  { id: 2, name: '緑', nameEn: 'Green', hex: '#34c759', border: '#248a3d' },
+  { id: 3, name: '黄', nameEn: 'Yellow', hex: '#ffcc00', border: '#b28900' },
+  { id: 4, name: '青', nameEn: 'Blue', hex: '#007aff', border: '#0040dd' },
+  { id: 5, name: 'マゼンタ', nameEn: 'Magenta', hex: '#af52de', border: '#8944ab' },
+  { id: 6, name: 'シアン', nameEn: 'Cyan', hex: '#32ade6', border: '#0071a4' },
+  { id: 7, name: '白', nameEn: 'White', hex: '#ffffff', border: '#86868b' }
+];
+
+function encodeSettingRef(w, ref) {
+  if (ref.customSubsystemIndex !== undefined && ref.customSubsystemIndex !== null) {
+    // proto3 optional: always emit even when 0
+    w.tag(1, 0).varint(ref.customSubsystemIndex >>> 0);
+  }
+  if (ref.key !== undefined && ref.key !== null) {
+    w.stringField(2, String(ref.key));
+  }
+}
+
+function encodeSettingScope(w, scope) {
+  if (scope.customSubsystemIndex !== undefined && scope.customSubsystemIndex !== null) {
+    w.tag(1, 0).varint(scope.customSubsystemIndex >>> 0);
+  }
+  if (scope.key !== undefined && scope.key !== null) {
+    w.stringField(2, String(scope.key));
+  }
+}
+
+function encodeSettingValue(w, val) {
+  if (val.bytesValue !== undefined) {
+    const arr = val.bytesValue instanceof Uint8Array ? val.bytesValue : new Uint8Array(val.bytesValue);
+    w.tag(1, 2).varint(arr.length).appendBytes(arr);
+  } else if (val.int32Value !== undefined) {
+    // oneof: always emit even when 0
+    w.tag(2, 0).varint(val.int32Value | 0);
+  } else if (val.boolValue !== undefined) {
+    w.tag(3, 0).varint(val.boolValue ? 1 : 0);
+  } else if (val.stringValue !== undefined) {
+    const enc = new TextEncoder().encode(String(val.stringValue));
+    w.tag(4, 2).varint(enc.length).appendBytes(enc);
+  }
+}
+
+function decodeSettingValue(r) {
+  const v = {};
+  while (r.pos < r.end) {
+    const tag = r.varint();
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 1 && wt === 2) v.bytesValue = new Uint8Array(r.bytes());
+    else if (fn === 2 && wt === 0) v.int32Value = r.int32();
+    else if (fn === 3 && wt === 0) v.boolValue = r.bool();
+    else if (fn === 4 && wt === 2) v.stringValue = r.string();
+    else r.skip(wt);
+  }
+  return v;
+}
+
+function decodeSetting(r) {
+  const s = {
+    customSubsystemIndex: 0,
+    key: '',
+    hasUnsavedValue: false,
+    value: {}
+  };
+  while (r.pos < r.end) {
+    const tag = r.varint();
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 1 && wt === 0) s.customSubsystemIndex = r.varint();
+    else if (fn === 2 && wt === 2) s.key = r.string();
+    else if (fn === 8 && wt === 0) s.hasUnsavedValue = r.bool();
+    else if (fn === 9 && wt === 2) s.value = decodeSettingValue(r.subReader());
+    else r.skip(wt);
+  }
+  return s;
+}
+
+export function encodeCustomSettingsRequest(req) {
+  const w = new ProtoWriter();
+  if (req.getSetting) {
+    w.subMessage(2, (sw) => {
+      sw.subMessage(1, (rw) => encodeSettingRef(rw, req.getSetting.setting));
+    });
+  } else if (req.writeSetting) {
+    w.subMessage(3, (sw) => {
+      sw.subMessage(1, (rw) => encodeSettingRef(rw, req.writeSetting.setting));
+      sw.subMessage(2, (vw) => encodeSettingValue(vw, req.writeSetting.value));
+      if (req.writeSetting.mode !== undefined && req.writeSetting.mode !== 0) {
+        sw.tag(3, 0).varint(req.writeSetting.mode >>> 0);
+      }
+    });
+  } else if (req.saveSettings) {
+    w.subMessage(4, (sw) => {
+      sw.subMessage(1, (rw) => encodeSettingScope(rw, req.saveSettings.scope));
+    });
+  } else if (req.discardSettings) {
+    w.subMessage(5, (sw) => {
+      sw.subMessage(1, (rw) => encodeSettingScope(rw, req.discardSettings.scope));
+    });
+  } else if (req.resetSettings) {
+    w.subMessage(6, (sw) => {
+      sw.subMessage(1, (rw) => encodeSettingScope(rw, req.resetSettings.scope));
+    });
+  }
+  return w.finish();
+}
+
+export function decodeCustomSettingsResponse(bytes) {
+  const r = new ProtoReader(bytes);
+  const res = {};
+  while (r.pos < r.end) {
+    const tag = r.varint();
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 1 && wt === 2) {
+      const er = r.subReader();
+      let message = '';
+      while (er.pos < er.end) {
+        const et = er.varint();
+        if ((et >>> 3) === 1 && (et & 7) === 2) message = er.string();
+        else er.skip(et & 7);
+      }
+      res.error = { message };
+    } else if (fn === 2 && wt === 2) {
+      const sr = r.subReader();
+      const status = { affectedCount: 0, message: '' };
+      while (sr.pos < sr.end) {
+        const st = sr.varint();
+        if ((st >>> 3) === 1 && (st & 7) === 0) status.affectedCount = sr.varint();
+        else if ((st >>> 3) === 2 && (st & 7) === 2) status.message = sr.string();
+        else sr.skip(st & 7);
+      }
+      res.status = status;
+    } else if (fn === 3 && wt === 2) {
+      const gr = r.subReader();
+      let setting = null;
+      while (gr.pos < gr.end) {
+        const gt = gr.varint();
+        if ((gt >>> 3) === 1 && (gt & 7) === 2) setting = decodeSetting(gr.subReader());
+        else gr.skip(gt & 7);
+      }
+      res.getSetting = { setting };
+    } else {
+      r.skip(wt);
+    }
+  }
+  return res;
+}

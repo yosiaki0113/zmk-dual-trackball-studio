@@ -1,0 +1,287 @@
+/**
+ * ZMK .keymap & .conf Generator for 40-Key Dual-Trackball Split Keyboards
+ */
+
+import { formatBindingZmk } from './keycodes.js';
+import {
+  buildProcessorList,
+  defaultDivForMode,
+  defaultMulForMode,
+  getEffectiveTrackballMode
+} from '../trackball/trackballConfig.js';
+
+export function sanitizeIdentifier(name, fallback = 'LAYER') {
+  const cleaned = String(name || fallback)
+    .trim()
+    .replace(/[^a-zA-Z0-9_]+/g, '_')
+    .replace(/^_+/, '');
+  if (!cleaned) return fallback;
+  return /^[0-9]/.test(cleaned) ? `L_${cleaned}` : cleaned;
+}
+
+function formatBindingsGrid(bindings) {
+  const tokens = [];
+  for (let i = 0; i < 40; i++) {
+    tokens.push(formatBindingZmk(bindings[i]));
+  }
+  const pad = (s, w = 13) => s.padEnd(w, ' ');
+  const row0 = `                ${tokens.slice(0, 5).map((t) => pad(t)).join(' ')}                  ${tokens.slice(5, 10).map((t) => pad(t)).join(' ')}`;
+  const row1 = `                ${tokens.slice(10, 15).map((t) => pad(t)).join(' ')}                  ${tokens.slice(15, 20).map((t) => pad(t)).join(' ')}`;
+  const row2 = `                ${tokens.slice(20, 26).map((t) => pad(t)).join(' ')}    ${tokens.slice(26, 32).map((t) => pad(t)).join(' ')}`;
+  const row3 = `                ${tokens.slice(32, 34).map((t) => pad(t)).join(' ')}                            ${tokens.slice(34, 36).map((t) => pad(t)).join(' ')}    ${tokens.slice(36, 38).map((t) => pad(t)).join(' ')}                            ${tokens.slice(38, 40).map((t) => pad(t)).join(' ')}`;
+  return [row0, row1, row2, row3].map((line) => line.replace(/\s+$/, '')).join('\n');
+}
+
+function generateMacroDts(macro) {
+  const name = sanitizeIdentifier(macro.name, 'macro_0').toLowerCase();
+  const steps = macro.steps || [];
+  const stepLines = [];
+  for (const step of steps) {
+    if (step.action === 'wait') {
+      stepLines.push(`<&macro_wait_time ${Math.max(1, Number(step.ms) || 20)}>`);
+    } else if (step.action === 'press') {
+      stepLines.push('<&macro_press>', `<&kp ${step.key || 'LSHFT'}>`);
+    } else if (step.action === 'release') {
+      stepLines.push('<&macro_release>', `<&kp ${step.key || 'LSHFT'}>`);
+    } else {
+      stepLines.push('<&macro_tap>', `<&kp ${step.key || 'SPACE'}>`);
+    }
+  }
+  if (stepLines.length === 0) {
+    stepLines.push('<&macro_tap>', '<&kp SPACE>');
+  }
+  return [
+    `        ${name}: ${name} {`,
+    `            compatible = "zmk,behavior-macro";`,
+    `            #binding-cells = <0>;`,
+    `            bindings = ${stepLines.join(', ')};`,
+    `        };`
+  ].join('\n');
+}
+
+function generateComboDts(combo) {
+  const name = sanitizeIdentifier(combo.name || combo.id, 'combo_0').toLowerCase();
+  const positions = (combo.positions || []).join(' ');
+  const timeout = Math.max(10, Number(combo.timeoutMs) || 50);
+  const binding = formatBindingZmk(combo.binding);
+  const lines = [
+    `        ${name} {`,
+    `            timeout-ms = <${timeout}>;`,
+    `            key-positions = <${positions || '0 1'}>;`,
+    `            bindings = <${binding}>;`
+  ];
+  if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+    lines.push(`            layers = <${combo.layers.join(' ')}>;`);
+  }
+  lines.push(`        };`);
+  return lines.join('\n');
+}
+
+function generateTrackballListenerDts(ball, layers) {
+  if (!ball || !ball.enabled) return '';
+  const listenerNode = sanitizeIdentifier(
+    ball.listenerNode,
+    ball.side === 'left' ? 'trackball_left_listener' : 'trackball_right_listener'
+  );
+  const baseProcessors = buildProcessorList(
+    ball,
+    ball.defaultMode,
+    defaultMulForMode(ball, ball.defaultMode),
+    defaultDivForMode(ball, ball.defaultMode),
+    true
+  );
+
+  const lines = [];
+  lines.push(`&${listenerNode} {`);
+  lines.push(`    status = "okay";`);
+  if (baseProcessors.length > 0) {
+    lines.push(`    input-processors = <${baseProcessors.join(' ')}>;`);
+  }
+
+  // Group layers that override this trackball into per-layer child nodes
+  layers.forEach((layer, idx) => {
+    const eff = getEffectiveTrackballMode(ball, idx);
+    if (eff.inherited) return;
+    const procs = buildProcessorList(ball, eff.mode, eff.scaleMul, eff.scaleDiv, false);
+    const childName = sanitizeIdentifier(`layer_${idx}_${layer.short || layer.name || idx}`, `layer_${idx}`).toLowerCase();
+    lines.push(``);
+    lines.push(`    ${childName} {`);
+    lines.push(`        layers = <${idx}>;`);
+    lines.push(`        input-processors = <${procs.join(' ')}>;`);
+    lines.push(`    };`);
+  });
+
+  lines.push(`};`);
+  return lines.join('\n');
+}
+
+export function generateZmkKeymap(config, options = {}) {
+  const { includeTrackballs = true } = options;
+  const layers = config.layers || [];
+  const behavior = config.behaviorSettings || {};
+  const combos = (config.combos || []).filter((c) => (c.positions || []).length >= 2);
+  const macros = config.macros || [];
+  const trackballs = config.trackballs || {};
+
+  const sections = [];
+
+  sections.push([
+    `/*`,
+    ` * Generated by ZMK Dual-Trackball Studio (${config.meta?.keyboardName || 'dual_trackball_40'})`,
+    ` * 40-Key Split Keyboard + Dual Trackballs`,
+    ` */`,
+    ``,
+    `#include <behaviors.dtsi>`,
+    `#include <dt-bindings/zmk/keys.h>`,
+    `#include <dt-bindings/zmk/bt.h>`,
+    `#include <dt-bindings/zmk/outputs.h>`,
+    `#include <dt-bindings/zmk/pointing.h>`,
+    `#include <dt-bindings/zmk/input_transform.h>`,
+    `#include <input/processors.dtsi>`
+  ].join('\n'));
+
+  // Layer defines
+  const defineLines = layers.map((layer, idx) => {
+    const defName = sanitizeIdentifier(layer.name || `LAYER_${idx}`, `LAYER_${idx}`).toUpperCase();
+    return `#define ${defName} ${idx}`;
+  });
+  if (defineLines.length > 0) {
+    sections.push(defineLines.join('\n'));
+  }
+
+  // Hold-Tap timing overrides
+  const mtLines = [
+    `&mt {`,
+    `    tapping-term-ms = <${Number(behavior.tappingTermMs) || 200}>;`,
+    `    quick-tap-ms = <${Number(behavior.quickTapMs) || 150}>;`,
+    `    flavor = "${behavior.flavor || 'balanced'}";`
+  ];
+  if (Number(behavior.requirePriorIdleMs) > 0) {
+    mtLines.push(`    require-prior-idle-ms = <${Number(behavior.requirePriorIdleMs)}>;`);
+  }
+  mtLines.push(`};`);
+
+  const ltLines = [
+    `&lt {`,
+    `    tapping-term-ms = <${Number(behavior.tappingTermMs) || 200}>;`,
+    `    quick-tap-ms = <${Number(behavior.quickTapMs) || 150}>;`,
+    `};`
+  ];
+  sections.push(mtLines.join('\n') + '\n\n' + ltLines.join('\n'));
+
+  // Trackball excluded positions for zip_temp_layer if configured
+  if (includeTrackballs) {
+    const excludedSet = new Set([
+      ...(trackballs.left?.autoMouse?.enabled ? trackballs.left.autoMouse.excludedPositions || [] : []),
+      ...(trackballs.right?.autoMouse?.enabled ? trackballs.right.autoMouse.excludedPositions || [] : [])
+    ]);
+    if (excludedSet.size > 0) {
+      const sorted = Array.from(excludedSet).sort((a, b) => a - b);
+      sections.push([
+        `&zip_temp_layer {`,
+        `    excluded-positions = <${sorted.join(' ')}>;`,
+        `};`
+      ].join('\n'));
+    }
+
+    const tbBlocks = [
+      generateTrackballListenerDts(trackballs.left, layers),
+      generateTrackballListenerDts(trackballs.right, layers)
+    ].filter(Boolean);
+    if (tbBlocks.length > 0) {
+      sections.push(tbBlocks.join('\n\n'));
+    }
+  }
+
+  // Root / { macros, combos, keymap }
+  const rootChildren = [];
+
+  if (macros.length > 0) {
+    rootChildren.push([
+      `    macros {`,
+      macros.map(generateMacroDts).join('\n\n'),
+      `    };`
+    ].join('\n'));
+  }
+
+  if (combos.length > 0) {
+    rootChildren.push([
+      `    combos {`,
+      `        compatible = "zmk,combos";`,
+      combos.map(generateComboDts).join('\n\n'),
+      `    };`
+    ].join('\n'));
+  }
+
+  const layerBlocks = layers.map((layer, idx) => {
+    const nodeName = sanitizeIdentifier(layer.name || `layer_${idx}`, `layer_${idx}`).toLowerCase() + '_layer';
+    const displayName = layer.name || `Layer ${idx}`;
+    return [
+      `        ${nodeName} {`,
+      `            display-name = "${displayName}";`,
+      `            bindings = <`,
+      formatBindingsGrid(layer.bindings || []),
+      `            >;`,
+      `        };`
+    ].join('\n');
+  });
+
+  rootChildren.push([
+    `    keymap {`,
+    `        compatible = "zmk,keymap";`,
+    ``,
+    layerBlocks.join('\n\n'),
+    `    };`
+  ].join('\n'));
+
+  sections.push([
+    `/ {`,
+    rootChildren.join('\n\n'),
+    `};`
+  ].join('\n'));
+
+  return sections.join('\n\n') + '\n';
+}
+
+export function generateZmkConf(config) {
+  const trackballs = config.trackballs || {};
+  const combos = config.combos || [];
+  const left = trackballs.left;
+  const right = trackballs.right;
+  const anyEnabled = Boolean(left?.enabled || right?.enabled);
+
+  const lines = [
+    `# Generated by ZMK Dual-Trackball Studio (${config.meta?.keyboardName || 'dual_trackball_40'})`,
+    ``
+  ];
+
+  if (anyEnabled) {
+    lines.push(`# Pointing & Trackball Subsystem`);
+    lines.push(`CONFIG_ZMK_POINTING=y`);
+    if (trackballs.smoothScrolling) {
+      lines.push(`CONFIG_ZMK_POINTING_SMOOTH_SCROLLING=y`);
+    }
+    const maxCpi = Math.max(
+      left?.enabled && left.sensorDriver === 'pmw3610' ? Number(left.cpi) || 600 : 0,
+      right?.enabled && right.sensorDriver === 'pmw3610' ? Number(right.cpi) || 800 : 0
+    );
+    if (maxCpi > 0) {
+      lines.push(`# PMW3610 Sensor CPI (Left: ${left?.cpi || '-'}, Right: ${right?.cpi || '-'})`);
+      lines.push(`CONFIG_PMW3610_CPI=${right?.enabled ? right.cpi : left.cpi}`);
+    }
+    lines.push(``);
+  }
+
+  if (combos.length > 0) {
+    const maxKeys = Math.max(2, ...combos.map((c) => (c.positions || []).length));
+    lines.push(`# Combos`);
+    lines.push(`CONFIG_ZMK_COMBO_MAX_COMBOS_PER_KEY=${Math.max(8, combos.length)}`);
+    lines.push(`CONFIG_ZMK_COMBO_MAX_KEYS_PER_COMBO=${maxKeys}`);
+    lines.push(``);
+  }
+
+  lines.push(`# Optional: ZMK Studio live editing`);
+  lines.push(`# CONFIG_ZMK_STUDIO=y`);
+
+  return lines.join('\n') + '\n';
+}

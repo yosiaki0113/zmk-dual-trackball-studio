@@ -1,0 +1,12 @@
+{
+  "name": "zmk-dual-trackball-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "40-key split keyboard & dual trackball keymap configurator for ZMK Firmware",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

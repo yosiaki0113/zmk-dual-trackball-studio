@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build output (GitHub Actions builds it for Pages)
+/index.html
+/dist/
+
+# Logs / temp
+*.log
+npm-debug.log*
+*.tmp
+
+# Windows BLE bridge build output
+*.exe
+*.pdb
+*.obj
+bin/
+obj/
+
+# Secrets / local settings
+.env
+.env.*
+*.pem
+*.key
+.claude/
+
+# OS / editor / Google Drive
+Thumbs.db
+desktop.ini
+.DS_Store
+*.gdoc
+*.gsheet
+.vscode/
+.idea/

@@ -1,0 +1,3797 @@
+import { KEY_COUNT, KEY_LAYOUT } from '../keymap/layout.js';
+import { L, setLang } from '../i18n.js';
+import { TypingTest } from './typingTest.js';
+import {
+  BT_ACTIONS,
+  KEYCODES,
+  KEY_CATEGORIES,
+  MODIFIER_OPTIONS,
+  MOUSE_BUTTONS,
+  MOUSE_SCROLLS,
+  OUT_ACTIONS,
+  formatBindingZmk,
+  getBindingDisplay,
+  getKeyLabel,
+  getPickerKeycodes
+} from '../keymap/keycodes.js';
+import { createStandardPreset } from '../keymap/presets.js';
+import { generateZmkConf, generateZmkKeymap } from '../keymap/zmkGenerator.js';
+import { parseSingleBinding, parseZmkConf, parseZmkKeymap } from '../keymap/zmkParser.js';
+import {
+  LocalConfigFileStore,
+  computeConfigSectionDiff,
+  hasFileSystemAccess
+} from '../device/localConfigStore.js';
+import {
+  TRACKBALL_LAYER_MODES,
+  TRACKBALL_MODES,
+  defaultDivForMode,
+  defaultMulForMode,
+  getEffectiveTrackballMode
+} from '../trackball/trackballConfig.js';
+import { LOCK_STATE } from '../device/zmkProto.js';
+import {
+  RIP_AXIS_SNAP,
+  RIP_WRITE_MODE,
+  decodeRipNotification
+} from '../device/ripProto.js';
+import {
+  RT_COMBO_DISABLED_LAYER_MASK,
+  RT_HOLDTAP_FLAVOR_NAMES,
+  RT_MACRO_STEP_TYPE,
+  flavorIndexToName,
+  flavorNameToIndex
+} from '../device/runtimeConfigProto.js';
+import {
+  CS_WRITE_MODE,
+  LAYER_LED_COLORS,
+  LAYER_LED_MODES
+} from '../device/customSettingsProto.js';
+import {
+  appBindingToDeviceBinding,
+  deviceBindingToAppBinding,
+  hidUsageToKeycode,
+  keycodeToHidUsage
+} from '../keymap/hidUsage.js';
+import {
+  ZmkStudioClient,
+  checkLocalBleBridge,
+  checkLocalFirmwareRepo,
+  checkTransportSupport,
+  computeKeymapDiff,
+  convertDeviceKeymapToLayers,
+  listLocalBleDevices,
+  loadLocalFirmwareRepo,
+  syncAndSaveChangesToDevice,
+  writeLocalFirmwareComboPositions
+} from '../device/zmkStudioClient.js';
+import {
+  generateRipConf,
+  generateRipKeymapSnippet,
+  generateRipWestYml
+} from '../trackball/ripSetupGenerator.js';
+
+const STORAGE_KEY = 'zmk_dual_trackball_studio_v1';
+
+const I18N = {
+  ja: {
+    appTitle: 'ZMK Dual-Trackball Studio',
+    appSub: '40キー分割キーボード & デュアルトラックボール設定',
+    tabKeymap: 'キーマップ',
+    tabCombos: 'コンボ',
+    tabMacros: 'マクロ',
+    tabTest: 'テスト',
+    tabExport: 'ZMKコード出力',
+    importBtn: 'インポート',
+    exportBtn: 'エクスポート',
+    osLayoutLabel: '配列',
+    langLabel: '言語',
+    undo: '戻す',
+    redo: 'やり直す',
+    addLayer: '+ レイヤー追加',
+    renameLayer: '名前変更',
+    dupLayer: '複製',
+    delLayer: '削除',
+    selectedKey: '選択中のキー',
+    behaviorType: 'ビヘイビア種別',
+    holdLayer: '長押しレイヤー',
+    holdMod: '長押し修飾キー',
+    modWrappers: '同時押し修飾 (Tap)',
+    leftBall: '左トラックボール',
+    rightBall: '右トラックボール',
+    ballPlacement: 'ボール表示位置',
+    bottomGap: '下段中央 (親指キーの間)',
+    innerUpper: '内側上部 (2x1スペース)',
+    thumbInner: '親指内側',
+    simTitle: '動作テストパッド (ドラッグして挙動を確認)',
+    includeTrackballsInKeymap: '.keymap にトラックボール設定 (input-listener) を含める',
+    connectBtn: 'キーボード接続',
+    saveToKeyboard: '変更をキーボードに保存'
+  },
+  en: {
+    appTitle: 'ZMK Dual-Trackball Studio',
+    appSub: '40-Key Split Keyboard & Dual Trackball Configurator',
+    tabKeymap: 'Keymap',
+    tabCombos: 'Combos',
+    tabMacros: 'Macros',
+    tabTest: 'Test',
+    tabExport: 'ZMK Export',
+    importBtn: 'Import',
+    exportBtn: 'Export',
+    osLayoutLabel: 'Layout',
+    langLabel: 'Language',
+    undo: 'Undo',
+    redo: 'Redo',
+    addLayer: '+ Add Layer',
+    renameLayer: 'Rename',
+    dupLayer: 'Duplicate',
+    delLayer: 'Delete',
+    selectedKey: 'Selected Key',
+    behaviorType: 'Behavior Type',
+    holdLayer: 'Hold Layer',
+    holdMod: 'Hold Modifier',
+    modWrappers: 'Tap Modifier Wrappers',
+    leftBall: 'Left Trackball',
+    rightBall: 'Right Trackball',
+    ballPlacement: 'Ball Placement',
+    bottomGap: 'Bottom center (between thumb keys)',
+    innerUpper: 'Inner Upper (2x1 pocket)',
+    thumbInner: 'Thumb Inner',
+    simTitle: 'Interactive Test Pad (drag to test sensitivity & scroll)',
+    includeTrackballsInKeymap: 'Include trackball input-listener nodes in .keymap',
+    connectBtn: 'Connect Keyboard',
+    saveToKeyboard: 'Save Changes to Keyboard'
+  }
+};
+
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const MOD_WRAP_INFO = {
+  LC: { prefix: 'C+', cls: 'ctrl' },
+  LS: { prefix: 'S+', cls: 'shift' },
+  LA: { prefix: 'A+', cls: 'alt' },
+  LG: { prefix: 'W+', cls: 'gui' },
+  RC: { prefix: 'RC+', cls: 'ctrl' },
+  RS: { prefix: 'RS+', cls: 'shift' },
+  RA: { prefix: 'RA+', cls: 'alt' },
+  RG: { prefix: 'RW+', cls: 'gui' }
+};
+
+/**
+ * Renders a key label with each tap-modifier prefix (C+/S+/A+/W+) color-coded.
+ * Peels wrappers like LS(LG(RIGHT)) one at a time and only colors a prefix when
+ * getKeyLabel actually shows it (e.g. JIS LS(INT1) stays as "_").
+ */
+function renderModColoredLabel(rawKey, osLayout) {
+  let code = String(rawKey || '').trim();
+  let label = getKeyLabel(code, osLayout);
+  let html = '';
+  for (;;) {
+    const m = /^(LC|LS|LA|LG|RC|RS|RA|RG)\((.+)\)$/.exec(code);
+    if (!m) break;
+    const info = MOD_WRAP_INFO[m[1]];
+    if (!label.startsWith(info.prefix)) break;
+    const name = info.prefix.slice(0, -1);
+    html += `<span class="mod-seg"><span class="mod-tag mod-${info.cls}">${escapeHtml(name)}</span><span class="mod-plus">+</span></span>`;
+    code = m[2].trim();
+    label = label.slice(info.prefix.length);
+  }
+  return html ? `${html}<span class="mod-seg">${escapeHtml(label)}</span>` : escapeHtml(label);
+}
+
+function gcd(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a || 1;
+}
+
+// multiplier / divisor -> percentage for display (up to one decimal place)
+function scaleToPercent(mul, div) {
+  const m = Number(mul) || 0;
+  const d = Math.max(1, Number(div) || 1);
+  return Math.round((m / d) * 1000) / 10;
+}
+
+// percentage (0.1 - 1000, one decimal place) -> smallest multiplier / divisor pair
+function percentToScale(pct) {
+  const tenths = Math.min(10000, Math.max(1, Math.round((Number(pct) || 100) * 10)));
+  const g = gcd(tenths, 1000);
+  return { mul: tenths / g, div: 1000 / g };
+}
+
+function loadSavedLang() {
+  let lang = 'ja';
+  try {
+    lang = localStorage.getItem('zmk-studio-lang') === 'en' ? 'en' : 'ja';
+  } catch {
+    // localStorage unavailable (e.g. some file:// contexts)
+  }
+  setLang(lang);
+  return lang;
+}
+
+function loadSavedConfig() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createStandardPreset();
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.layers) && parsed.layers.length > 0 && parsed.trackballs) {
+      if (!parsed.meta) parsed.meta = { keyboardName: 'dual_trackball_40', osLayout: 'jis', osLayoutExplicit: false };
+      if (!parsed.meta.osLayoutExplicit) {
+        parsed.meta.osLayout = 'jis';
+      }
+      // Ball position moved to the bottom-row gap; keep a placement the user picked on purpose.
+      if (!parsed.trackballs.placementExplicit) {
+        parsed.trackballs.placement = 'bottom-gap';
+      }
+      return parsed;
+    }
+  } catch {
+    // ignore corrupted localStorage
+  }
+  return createStandardPreset();
+}
+
+const MOD_WRAP_ORDER = ['LC', 'LS', 'LA', 'LG', 'RC', 'RS', 'RA', 'RG'];
+
+// "LC(LS(R))" -> { mods: ['LC', 'LS'], base: 'R' }
+function splitModWrappers(key) {
+  const mods = [];
+  let base = String(key || '');
+  let m;
+  while ((m = /^([LR][CSAG])\((.+)\)$/.exec(base))) {
+    if (!mods.includes(m[1])) mods.push(m[1]);
+    base = m[2];
+  }
+  return { mods, base };
+}
+
+// Rebuilds the key with modifiers nested in a fixed order (Ctrl, Shift, Alt, Win).
+function buildModWrappers(mods, base) {
+  const ordered = MOD_WRAP_ORDER.filter((w) => mods.includes(w));
+  return ordered.reduceRight((inner, w) => `${w}(${inner})`, base);
+}
+
+export class StudioApp {
+  constructor(rootEl) {
+    this.root = rootEl;
+    this.config = loadSavedConfig();
+    this.undoStack = [];
+    this.redoStack = [];
+    this.ui = {
+      lang: loadSavedLang(),
+      activeTab: 'keymap', // 'keymap' | 'combos' | 'macros' | 'test' | 'export'
+      activeLayer: 0,
+      selection: { kind: 'key', index: 34 }, // matches purple key in screenshot!
+      category: 'alpha',
+      comboCategory: 'modifier',
+      macroCategory: 'alpha',
+      editingComboId: this.config.combos?.[0]?.id || null,
+      editingMacroId: this.config.macros?.[0]?.id || null,
+      editingMacroStepIdx: null,
+      includeTrackballsInKeymap: true,
+      exportView: 'keymap', // 'keymap' | 'conf'
+      importModalOpen: false,
+      importText: '',
+      importError: '',
+      toastMsg: '',
+      autoMousePreviewLayer: null,
+      ripSetupOpen: false,
+      ripSetupTab: 'west' // 'west' | 'conf' | 'keymap'
+    };
+    this.fileStore = new LocalConfigFileStore();
+    this.savedBaseline = clone(this.config);
+    this.sources = {
+      keymap: 'local',
+      dts: 'preset',
+      dtsLabel: L('初期プリセット / ローカル保存', 'Default preset / local save'),
+      foundTrackballs: 0,
+      foundCombos: false,
+      foundMacros: false
+    };
+    this.device = {
+      client: null,
+      connected: false,
+      connecting: false,
+      saving: false,
+      transportType: null,
+      name: '',
+      serialHex: '',
+      lockState: LOCK_STATE.LOCKED,
+      behaviorCatalog: null,
+      physicalLayouts: null,
+      snapshotLayers: null,
+      unsavedOnDevice: false,
+      connectModalOpen: false,
+      connectError: '',
+      localBleAvailable: false,
+      localBleChecked: false,
+      localBleOpen: false,
+      localBleScanning: false,
+      localBleDevices: [],
+      showDiffList: false,
+      rip: {
+        supported: false,
+        subsystemIndex: null,
+        processors: [],
+        dirty: false,
+        saving: false
+      },
+      rtCombos: {
+        supported: false,
+        subsystemIndex: null,
+        items: [],
+        saving: false
+      },
+      rtMacros: {
+        supported: false,
+        subsystemIndex: null,
+        slotCount: 0,
+        saving: false
+      },
+      rtHoldTap: {
+        supported: false,
+        subsystemIndex: null,
+        slots: [],
+        activeSlot: 0,
+        saving: false
+      },
+      layerLed: {
+        supported: false,
+        csSubsystemIndex: null,
+        ledSubsystemIndex: null,
+        mode: 1,
+        blinkMs: 250,
+        colors: [0, 1, 2, 3, 4, 5, 6, 7],
+        dirty: false,
+        saving: false
+      }
+    };
+    this.fwRepo = {
+      available: false,
+      repoDir: '',
+      keymapPath: '',
+      saving: false
+    };
+    this.toastTimer = null;
+    this.autoMouseTimer = null;
+
+    this.bindGlobalShortcuts();
+    this.render();
+    this.probeLocalFirmwareRepo();
+  }
+
+  t(key) {
+    return (I18N[this.ui.lang] || I18N.ja)[key] || key;
+  }
+
+  saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.config));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  commitChange(mutator, recordUndo = true) {
+    if (recordUndo) {
+      this.undoStack.push(clone(this.config));
+      if (this.undoStack.length > 50) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    mutator(this.config);
+    this.saveLocal();
+    this.render();
+  }
+
+  undo() {
+    if (this.undoStack.length === 0) return;
+    this.redoStack.push(clone(this.config));
+    this.config = this.undoStack.pop();
+    if (this.ui.activeLayer >= this.config.layers.length) {
+      this.ui.activeLayer = Math.max(0, this.config.layers.length - 1);
+    }
+    this.saveLocal();
+    this.render();
+    this.showToast(L('元に戻しました', 'Undone'));
+  }
+
+  redo() {
+    if (this.redoStack.length === 0) return;
+    this.undoStack.push(clone(this.config));
+    this.config = this.redoStack.pop();
+    if (this.ui.activeLayer >= this.config.layers.length) {
+      this.ui.activeLayer = Math.max(0, this.config.layers.length - 1);
+    }
+    this.saveLocal();
+    this.render();
+    this.showToast(L('やり直しました', 'Redone'));
+  }
+
+  showToast(msg) {
+    this.ui.toastMsg = msg;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.ui.toastMsg = '';
+      const el = this.root.querySelector('.toast');
+      if (el) el.remove();
+    }, 2600);
+    this.renderToastOnly();
+  }
+
+  renderToastOnly() {
+    const existing = this.root.querySelector('.toast');
+    if (existing) existing.remove();
+    if (this.ui.toastMsg) {
+      const div = document.createElement('div');
+      div.className = 'toast';
+      div.textContent = this.ui.toastMsg;
+      this.root.appendChild(div);
+    }
+  }
+
+  bindGlobalShortcuts() {
+    // A re-render replaces the layer tabs, so a popover kept open by state could miss its
+    // mouseleave; close it as soon as the pointer is seen outside every layer tab.
+    document.addEventListener('pointermove', (e) => {
+      if (this.ui.ledPopLayer == null) return;
+      if (e.target?.closest?.('[data-led-pop-wrap]')) return;
+      this.ui.ledPopLayer = null;
+      this.root.querySelectorAll('[data-led-pop-wrap].open').forEach((w) => w.classList.remove('open'));
+    });
+    window.addEventListener('keydown', (e) => {
+      if (this.ui.activeTab === 'test') return; // the typing test owns the keyboard there
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        this.undo();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+        e.preventDefault();
+        this.redo();
+      }
+    });
+  }
+
+  getActiveCombo() {
+    const combos = this.config.combos || [];
+    return combos.find((c) => c.id === this.ui.editingComboId) || combos[0] || null;
+  }
+
+  getActiveMacro() {
+    const macros = this.config.macros || [];
+    return macros.find((m) => m.id === this.ui.editingMacroId) || macros[0] || null;
+  }
+
+  getSelectedBinding() {
+    if (this.ui.selection.kind !== 'key') return null;
+    const layer = this.config.layers[this.ui.activeLayer];
+    return layer?.bindings?.[this.ui.selection.index] || { type: 'trans' };
+  }
+
+  setSelectedBinding(newBinding) {
+    if (this.ui.selection.kind !== 'key') return;
+    const layerIdx = this.ui.activeLayer;
+    const keyIdx = this.ui.selection.index;
+    this.commitChange((cfg) => {
+      cfg.layers[layerIdx].bindings[keyIdx] = newBinding;
+    });
+  }
+
+  getBindingForScope(scope) {
+    if (scope === 'combo') {
+      return this.getActiveCombo()?.binding || { type: 'kp', key: 'ESC' };
+    }
+    if (scope === 'macro') {
+      const m = this.getActiveMacro();
+      const idx = this.ui.editingMacroStepIdx;
+      const st = idx !== null ? m?.steps?.[idx] : null;
+      return { type: 'kp', key: st?.key || 'SPACE' };
+    }
+    return this.getSelectedBinding();
+  }
+
+  setBindingForScope(scope, newBinding) {
+    if (scope === 'combo') {
+      const targetId = this.getActiveCombo()?.id;
+      if (!targetId) return;
+      this.commitChange((cfg) => {
+        const combo = cfg.combos.find((c) => c.id === targetId);
+        if (combo) combo.binding = newBinding;
+      });
+      return;
+    }
+    if (scope === 'macro') {
+      const targetId = this.getActiveMacro()?.id;
+      const idx = this.ui.editingMacroStepIdx;
+      if (!targetId || idx === null) return;
+      const nextKey = newBinding?.key || 'SPACE';
+      this.commitChange((cfg) => {
+        const m = cfg.macros.find((x) => x.id === targetId);
+        if (m && m.steps[idx] && m.steps[idx].action !== 'wait') {
+          m.steps[idx].key = nextKey;
+        }
+      });
+      return;
+    }
+    this.setSelectedBinding(newBinding);
+  }
+
+  assignKeycodeForScope(scope, zmkKeycode) {
+    if (scope === 'macro') {
+      this.setBindingForScope('macro', { type: 'kp', key: zmkKeycode });
+      return;
+    }
+    const cur = this.getBindingForScope(scope);
+    if (cur && cur.type === 'lt') {
+      this.setBindingForScope(scope, { type: 'lt', layer: cur.layer ?? 1, key: zmkKeycode });
+    } else if (cur && cur.type === 'mt') {
+      this.setBindingForScope(scope, { type: 'mt', mod: cur.mod || 'LCTRL', key: zmkKeycode });
+    } else {
+      this.setBindingForScope(scope, { type: 'kp', key: zmkKeycode });
+    }
+  }
+
+  toggleModWrapperForScope(scope, wrapPrefix) {
+    const cur = this.getBindingForScope(scope);
+    if (!cur || (cur.type !== 'kp' && cur.type !== 'lt')) return;
+    // Modifiers can be nested (LC(LS(R))), so toggle one in the full set and rebuild.
+    const { mods, base } = splitModWrappers(cur.key || 'A');
+    const next = mods.includes(wrapPrefix) ? mods.filter((m) => m !== wrapPrefix) : [...mods, wrapPrefix];
+    this.setBindingForScope(scope, { ...cur, key: buildModWrappers(next, base) });
+  }
+
+  applyBehaviorTypeForScope(scope, type) {
+    const cur = this.getBindingForScope(scope);
+    const curKey = cur?.key || 'SPACE';
+    switch (type) {
+      case 'kp': this.setBindingForScope(scope, { type: 'kp', key: curKey }); break;
+      case 'lt': this.setBindingForScope(scope, { type: 'lt', layer: cur?.layer ?? 1, key: curKey }); break;
+      case 'mt': this.setBindingForScope(scope, { type: 'mt', mod: cur?.mod || 'LCTRL', key: curKey }); break;
+      case 'mo': this.setBindingForScope(scope, { type: 'mo', layer: cur?.layer ?? 1 }); break;
+      case 'to': this.setBindingForScope(scope, { type: 'to', layer: cur?.layer ?? 0 }); break;
+      case 'tog': this.setBindingForScope(scope, { type: 'tog', layer: cur?.layer ?? 1 }); break;
+      case 'mkp': this.setBindingForScope(scope, { type: 'mkp', button: 'MB1' }); break;
+      case 'msc': this.setBindingForScope(scope, { type: 'msc', direction: 'SCRL_UP' }); break;
+      case 'bt': this.setBindingForScope(scope, { type: 'bt', action: 'BT_SEL 0' }); break;
+      case 'macro': {
+        const firstMacro = this.config.macros?.[0];
+        this.setBindingForScope(scope, {
+          type: 'macro',
+          name: firstMacro?.name || 'rt_macro_0',
+          ...(firstMacro?.rtSlot !== undefined ? { slot: firstMacro.rtSlot } : {})
+        });
+        break;
+      }
+      default: this.setBindingForScope(scope, { type }); break;
+    }
+  }
+
+  applyParsedKeymapFromFile(keymapText, confText, filenameLabel, preserveDeviceLayers = false) {
+    const { config: imported, warnings, parsedMeta } = parseZmkKeymap(keymapText);
+    if (confText) parseZmkConf(confText, imported);
+
+    const keepLiveLayers = preserveDeviceLayers && this.device.connected && Array.isArray(this.config.layers);
+    this.commitChange((cfg) => {
+      if (!keepLiveLayers) {
+        cfg.layers = imported.layers;
+      }
+      cfg.trackballs = imported.trackballs;
+      cfg.combos = imported.combos;
+      cfg.macros = imported.macros;
+      cfg.behaviorSettings = imported.behaviorSettings;
+    });
+
+    this.savedBaseline = clone(this.config);
+    this.sources = {
+      keymap: keepLiveLayers ? 'device' : 'file',
+      dts: 'file',
+      dtsLabel: filenameLabel,
+      foundTrackballs: parsedMeta?.foundTrackballListeners || 0,
+      foundCombos: Boolean(parsedMeta?.foundCombos),
+      foundMacros: Boolean(parsedMeta?.foundMacros)
+    };
+    this.ui.editingComboId = this.config.combos?.[0]?.id || null;
+    this.ui.editingMacroId = this.config.macros?.[0]?.id || null;
+    this.ui.editingMacroStepIdx = null;
+    if (!keepLiveLayers) this.ui.activeLayer = 0;
+
+    const summary = L(`${filenameLabel} を読み込みました（トラックボール:${this.sources.foundTrackballs}件 / コンボ:${this.config.combos.length}件 / マクロ:${this.config.macros.length}件）`, `Loaded ${filenameLabel} (trackballs: ${this.sources.foundTrackballs} / combos: ${this.config.combos.length} / macros: ${this.config.macros.length})`);
+    this.showToast(warnings[0] ? `${summary} ※${warnings[0]}` : summary);
+    this.render();
+  }
+
+  async openLocalKeymapFile(preserveDeviceLayers = false) {
+    if (!hasFileSystemAccess()) {
+      this.ui.importModalOpen = true;
+      this.ui.importError = '';
+      this.render();
+      return;
+    }
+    try {
+      const res = await this.fileStore.openKeymapFile();
+      if (res.kind === 'conf') {
+        const parsed = parseZmkConf(res.text, this.config);
+        this.saveLocal();
+        this.savedBaseline = clone(this.config);
+        this.showToast(L(`${res.filename} を読み込みました (CPI: ${parsed.cpi ?? '未指定'})`, `Loaded ${res.filename} (CPI: ${parsed.cpi ?? 'not set'})`));
+        this.render();
+      } else {
+        this.applyParsedKeymapFromFile(res.text, '', res.filename, preserveDeviceLayers);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        this.showToast(err?.message || L('ファイルの読み込みに失敗しました', 'Failed to load the file'));
+      }
+    }
+  }
+
+  async openLocalConfigFolder(preserveDeviceLayers = false) {
+    try {
+      const res = await this.fileStore.openConfigDirectory();
+      const label = res.confFilename ? `${res.keymapFilename} + ${res.confFilename}` : res.keymapFilename;
+      this.applyParsedKeymapFromFile(res.keymapText, res.confText, label, preserveDeviceLayers);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        this.showToast(err?.message || L('フォルダの読み込みに失敗しました', 'Failed to load the folder'));
+      }
+    }
+  }
+
+  async saveLocalConfigFiles(sectionLabel = L('設定', 'Settings')) {
+    const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+    const keymapText = generateZmkKeymap(this.config, {
+      includeTrackballs: this.ui.includeTrackballsInKeymap
+    });
+    const confText = generateZmkConf(this.config);
+    try {
+      const res = await this.fileStore.saveToLinkedFiles(keymapText, confText, kbName);
+      this.saveLocal();
+      this.savedBaseline = clone(this.config);
+      if (res.mode === 'written') {
+        this.sources.dts = 'file';
+        this.sources.dtsLabel = res.confFilename
+          ? `${res.keymapFilename} + ${res.confFilename}`
+          : res.keymapFilename;
+        const target = res.confFilename ? `${res.keymapFilename} ${L('と', 'and')} ${res.confFilename}` : res.keymapFilename;
+        this.showToast(L(`${sectionLabel}を ${target} に直接保存しました`, `Saved ${sectionLabel} directly to ${target}`));
+      } else {
+        this.downloadFile(`${kbName}.keymap`, keymapText);
+        this.downloadFile(`${kbName}.conf`, confText);
+        this.showToast(L(`${sectionLabel}を .keymap / .conf として保存しました`, `Saved ${sectionLabel} as .keymap / .conf`));
+      }
+      this.render();
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        this.showToast(err?.message || L('保存に失敗しました', 'Save failed'));
+      }
+    }
+  }
+
+  revertNonKeymapChanges(section) {
+    if (!this.savedBaseline) return;
+    this.commitChange((cfg) => {
+      if (section === 'trackballs') {
+        cfg.trackballs = clone(this.savedBaseline.trackballs);
+      } else if (section === 'combos') {
+        cfg.combos = clone(this.savedBaseline.combos);
+        cfg.macros = clone(this.savedBaseline.macros);
+        cfg.behaviorSettings = clone(this.savedBaseline.behaviorSettings);
+      }
+    });
+    this.ui.editingComboId = this.config.combos?.[0]?.id || null;
+    this.ui.editingMacroId = this.config.macros?.[0]?.id || null;
+    this.ui.editingMacroStepIdx = null;
+    this.showToast(L('変更を元に戻しました', 'Changes reverted'));
+  }
+
+  downloadFile(filename, content) {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    this.showToast(L(`${filename} をダウンロードしました`, `Downloaded ${filename}`));
+  }
+
+  async copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.showToast(L('クリップボードにコピーしました', 'Copied to clipboard'));
+    } catch {
+      this.showToast(L('コピーに失敗しました', 'Copy failed'));
+    }
+  }
+
+  async probeLocalBleBridge() {
+    const status = await checkLocalBleBridge();
+    this.device.localBleAvailable = Boolean(status.available);
+    this.device.localBleChecked = true;
+    this.render();
+  }
+
+  async scanLocalBleDevices() {
+    if (this.device.localBleScanning) return;
+    this.device.localBleOpen = true;
+    this.device.localBleScanning = true;
+    this.device.connectError = '';
+    this.render();
+    try {
+      this.device.localBleDevices = await listLocalBleDevices();
+    } catch (err) {
+      this.device.connectError = err?.message || L('Bluetoothデバイス一覧の取得に失敗しました。', 'Failed to get the Bluetooth device list.');
+    } finally {
+      this.device.localBleScanning = false;
+      this.render();
+    }
+  }
+
+  async connectDevice(transportMode, options = {}) {
+    if (this.device.connecting) return;
+    this.device.connecting = true;
+    this.device.connectError = '';
+    this.render();
+
+    const client = new ZmkStudioClient({
+      onNotification: async (notif) => {
+        if (notif.core?.lockStateChanged !== undefined) {
+          this.device.lockState = notif.core.lockStateChanged;
+          if (this.device.lockState === LOCK_STATE.UNLOCKED) {
+            this.showToast(L('キーボードがアンロックされました。設定を読み込みます…', 'Keyboard unlocked. Loading settings…'));
+            await this.loadFromDevice();
+          } else {
+            this.render();
+          }
+        }
+        if (notif.keymap?.unsavedChangesStatusChanged !== undefined) {
+          this.device.unsavedOnDevice = Boolean(notif.keymap.unsavedChangesStatusChanged);
+          this.render();
+        }
+        if (notif.custom?.customNotification && this.device.rip.supported && notif.custom.customNotification.subsystemIndex === this.device.rip.subsystemIndex) {
+          try {
+            const ripNotif = decodeRipNotification(notif.custom.customNotification.payload);
+            const proc = ripNotif.inputProcessorChanged?.processor;
+            if (proc) {
+              const idx = this.device.rip.processors.findIndex((p) => p.id === proc.id);
+              if (idx >= 0) this.device.rip.processors[idx] = proc;
+              else this.device.rip.processors.push(proc);
+              this.device.rip.processors.sort((a, b) => a.id - b.id);
+              this.render();
+            }
+          } catch {
+            // ignore malformed custom notification
+          }
+        }
+      },
+      onDisconnect: () => {
+        this.device.connected = false;
+        this.device.client = null;
+        this.device.connecting = false;
+        this.device.saving = false;
+        this.showToast(L('キーボードとの接続が切断されました', 'Keyboard disconnected'));
+        this.render();
+      }
+    });
+
+    try {
+      let label;
+      if (transportMode === 'local-ble') {
+        label = await client.connectLocalBle(options.deviceId);
+      } else if (transportMode === 'ble') {
+        label = await client.connectBle({ acceptAll: Boolean(options.acceptAll) });
+      } else {
+        label = await client.connectSerial();
+      }
+
+      this.device.client = client;
+      this.device.connected = true;
+      this.device.transportType = transportMode === 'local-ble' ? 'ble' : transportMode;
+      this.device.name = label;
+      this.device.connectModalOpen = false;
+      this.device.localBleOpen = false;
+
+      const info = await client.getDeviceInfo();
+      this.device.name = info.name || label;
+      this.device.serialHex = info.serialHex || '';
+      this.device.lockState = await client.getLockState();
+
+      if (this.device.lockState === LOCK_STATE.UNLOCKED) {
+        await this.loadFromDevice();
+      } else {
+        this.showToast(L('接続しました（キーボードの &studio_unlock でロック解除してください）', 'Connected (press &studio_unlock on the keyboard to unlock)'));
+      }
+    } catch (err) {
+      try { await client.disconnect(); } catch {}
+      this.device.connected = false;
+      this.device.client = null;
+      if (err?.name === 'NotFoundError') {
+        this.device.connectError = L('デバイスが選択されませんでした（Windows版Chromeでは標準Web Bluetoothにペアリング済みキーボードが表示されない場合があります。start.bat経由のWindows Bluetooth接続をご利用ください）。', 'No device was selected. (On Windows, Chrome\'s standard Web Bluetooth may not list paired keyboards. Use the Windows Bluetooth connection via start.bat.)');
+      } else {
+        this.device.connectError = err?.message || String(err);
+      }
+    } finally {
+      this.device.connecting = false;
+      this.render();
+    }
+  }
+
+  async loadFromDevice() {
+    const client = this.device.client;
+    if (!client || !this.device.connected) return;
+    try {
+      const [behaviorCatalog, physicalLayouts, deviceKeymap, unsaved] = await Promise.all([
+        client.fetchBehaviorCatalog(),
+        client.getPhysicalLayouts(),
+        client.getKeymap(),
+        client.checkUnsavedChanges()
+      ]);
+
+      const loadedLayers = convertDeviceKeymapToLayers(deviceKeymap, behaviorCatalog);
+      this.device.behaviorCatalog = behaviorCatalog;
+      this.device.physicalLayouts = physicalLayouts;
+      this.device.unsavedOnDevice = unsaved;
+      this.device.snapshotLayers = clone(loadedLayers);
+      this.sources.keymap = 'device';
+
+      this.commitChange((cfg) => {
+        cfg.layers = loadedLayers;
+        if (this.device.name) {
+          cfg.meta.keyboardName = this.device.name.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+        }
+      });
+
+      // Probe all custom Studio RPC subsystems (Trackball RIP + Combos + Macros + Hold-Tap)
+      await this.loadCustomRuntimeSubsystems();
+
+      this.ui.activeLayer = 0;
+      const detectedParts = [];
+      if (this.device.rip.supported) detectedParts.push(L(`トラックボールRIP ${this.device.rip.processors.length}基`, `Trackball RIP: ${this.device.rip.processors.length}`));
+      if (this.device.rtCombos.supported) detectedParts.push(L(`コンボ ${this.device.rtCombos.items.length}枠`, `Combos: ${this.device.rtCombos.items.length} slots`));
+      if (this.device.rtMacros.supported) detectedParts.push(L(`マクロ ${this.device.rtMacros.slotCount}枠`, `Macros: ${this.device.rtMacros.slotCount} slots`));
+      if (this.device.rtHoldTap.supported) detectedParts.push(L(`Hold-Tap ${this.device.rtHoldTap.slots.length}枠`, `Hold-Tap: ${this.device.rtHoldTap.slots.length} slots`));
+      if (this.device.layerLed.supported) detectedParts.push(L('レイヤーLED', 'Layer LED'));
+      const extraNote = detectedParts.length > 0 ? ` (${detectedParts.join(' / ')})` : '';
+      this.showToast(L(`${this.device.name} から ${loadedLayers.length} レイヤーを読み込みました${extraNote}`, `Loaded ${loadedLayers.length} layers from ${this.device.name}${extraNote}`));
+    } catch (err) {
+      this.showToast(err?.message || L('キーボード設定の読み込みに失敗しました', 'Failed to load keyboard settings'));
+    }
+  }
+
+  async probeLocalFirmwareRepo() {
+    const status = await checkLocalFirmwareRepo();
+    if (status?.available) {
+      this.fwRepo.available = true;
+      this.fwRepo.repoDir = status.repoDir || '';
+      this.fwRepo.keymapPath = status.keymapPath || '';
+      this.render();
+    }
+  }
+
+  async importFromPyuronRepo() {
+    try {
+      const data = await loadLocalFirmwareRepo();
+      this.applyParsedKeymapFromFile(data.keymapText, data.confText || '', L(`Pyuronリポジトリ (${data.filename})`, `Pyuron repository (${data.filename})`), this.device.connected);
+    } catch (err) {
+      this.showToast(err?.message || L('Pyuronリポジトリからの読み込みに失敗しました', 'Failed to load from the Pyuron repository'));
+    }
+  }
+
+  async syncCombosToPyuronRepo() {
+    if (!this.fwRepo.available || this.fwRepo.saving) return;
+    this.fwRepo.saving = true;
+    this.render();
+    try {
+      const payload = (this.config.combos || []).map((c, idx) => ({
+        name: c.name || `combo_${idx}`,
+        positions: c.positions || [],
+        timeoutMs: c.timeoutMs || 50,
+        requirePriorIdleMs: c.requirePriorIdleMs ?? -1,
+        slowRelease: Boolean(c.slowRelease),
+        layers: c.layers || [],
+        enabled: c.enabled !== false,
+        bindingZmk: formatBindingZmk(c.binding)
+      }));
+      const res = await writeLocalFirmwareComboPositions(payload);
+      this.savedBaseline = clone(this.config);
+      this.showToast(L(`Pyuron.keymap のコンボ定義 (${res.count}件) を直接更新しました`, `Updated ${res.count} combo definitions in Pyuron.keymap`));
+    } catch (err) {
+      this.showToast(err?.message || L('Pyuron.keymap の更新に失敗しました', 'Failed to update Pyuron.keymap'));
+    } finally {
+      this.fwRepo.saving = false;
+      this.render();
+    }
+  }
+
+  rtStepsToUiSteps(rtSteps = []) {
+    const out = [];
+    for (const s of rtSteps) {
+      const action = s.type === RT_MACRO_STEP_TYPE.PRESS
+        ? 'press'
+        : s.type === RT_MACRO_STEP_TYPE.RELEASE
+          ? 'release'
+          : 'tap';
+      const hasExplicitWait = (s.waitMs || 0) >= 40;
+      out.push({
+        action,
+        key: hidUsageToKeycode(s.keycode),
+        tapMs: s.tapMs || 30,
+        waitMs: hasExplicitWait ? 0 : (s.waitMs || 20)
+      });
+      if (hasExplicitWait) {
+        out.push({ action: 'wait', ms: s.waitMs });
+      }
+    }
+    return out;
+  }
+
+  uiStepsToRtSteps(uiSteps = []) {
+    const out = [];
+    for (const st of uiSteps) {
+      if (st.action === 'wait') {
+        if (out.length > 0) {
+          out[out.length - 1].waitMs = (out[out.length - 1].waitMs || 0) + (Number(st.ms) || 20);
+        }
+        continue;
+      }
+      const type = st.action === 'press'
+        ? RT_MACRO_STEP_TYPE.PRESS
+        : st.action === 'release'
+          ? RT_MACRO_STEP_TYPE.RELEASE
+          : RT_MACRO_STEP_TYPE.TAP;
+      const keycode = keycodeToHidUsage(st.key || 'SPACE');
+      if (!keycode) continue;
+      out.push({
+        type,
+        keycode,
+        waitMs: Number(st.waitMs ?? 20),
+        tapMs: type === RT_MACRO_STEP_TYPE.TAP ? Number(st.tapMs ?? 30) : 0
+      });
+    }
+    return out;
+  }
+
+  async loadCustomRuntimeSubsystems() {
+    const client = this.device.client;
+    if (!client || !this.device.connected) return;
+    try {
+      const det = await client.detectCustomSubsystems();
+
+      // 1. Trackball RIP (cormoran_rip)
+      this.device.rip.supported = det.rip.supported;
+      this.device.rip.subsystemIndex = det.rip.subsystemIndex;
+      if (det.rip.supported && det.rip.subsystemIndex !== null) {
+        this.device.rip.processors = await client.fetchRipProcessors(det.rip.subsystemIndex);
+        this.device.rip.dirty = false;
+      } else {
+        this.device.rip.processors = [];
+        this.device.rip.dirty = false;
+      }
+
+      // 2. Runtime Combos (zmk__combos)
+      this.device.rtCombos.supported = det.combos.supported;
+      this.device.rtCombos.subsystemIndex = det.combos.subsystemIndex;
+      if (det.combos.supported && det.combos.subsystemIndex !== null) {
+        const rawCombos = await client.fetchRtCombos(det.combos.subsystemIndex);
+        this.device.rtCombos.items = rawCombos;
+        const osLayout = this.config.meta?.osLayout || 'jis';
+        const mappedCombos = rawCombos.map((info) => {
+          const enabled = !((info.layerMask >>> 0) & RT_COMBO_DISABLED_LAYER_MASK);
+          const layers = [];
+          if (enabled && info.layerMask !== 0) {
+            for (let b = 0; b < 31; b++) {
+              if ((info.layerMask >>> b) & 1) layers.push(b);
+            }
+          }
+          const devB = info.binding?.behaviorId ? info.binding : info.dtBinding;
+          const appBinding = devB?.behaviorId
+            ? deviceBindingToAppBinding(devB, this.device.behaviorCatalog, this.config.layers)
+            : { type: 'kp', key: 'ESC' };
+          const keyLabels = info.keyPositions
+            .map((p) => getBindingDisplay(this.config.layers[0]?.bindings?.[p], this.config.layers, osLayout).tap || `#${p}`)
+            .join('+');
+          return {
+            id: `rt_combo_${info.index}`,
+            rtIndex: info.index,
+            name: `combo_${info.index} (${keyLabels})`,
+            positions: [...info.keyPositions],
+            binding: appBinding,
+            timeoutMs: info.timeoutMs || 50,
+            requirePriorIdleMs: info.requirePriorIdleMs ?? -1,
+            slowRelease: Boolean(info.slowRelease),
+            layers,
+            enabled
+          };
+        });
+        this.config.combos = mappedCombos;
+        if (!mappedCombos.some((c) => c.id === this.ui.editingComboId)) {
+          this.ui.editingComboId = mappedCombos[0]?.id || null;
+        }
+      } else {
+        this.device.rtCombos.items = [];
+      }
+
+      // 3. Runtime Macros (zmk__macros)
+      this.device.rtMacros.supported = det.macros.supported;
+      this.device.rtMacros.subsystemIndex = det.macros.subsystemIndex;
+      if (det.macros.supported && det.macros.subsystemIndex !== null) {
+        const rawSlots = await client.fetchRtMacros(det.macros.subsystemIndex);
+        this.device.rtMacros.slotCount = rawSlots.length;
+        const prevBySlot = new Map(
+          (this.config.macros || [])
+            .filter((m) => m.rtSlot !== undefined)
+            .map((m) => [m.rtSlot, m])
+        );
+        const mappedMacros = rawSlots.map((sl) => {
+          const prev = prevBySlot.get(sl.slot);
+          return {
+            id: `rt_macro_${sl.slot}`,
+            rtSlot: sl.slot,
+            name: prev?.name || `rt_macro_${sl.slot}`,
+            steps: this.rtStepsToUiSteps(sl.steps)
+          };
+        });
+        if (mappedMacros.length > 0) {
+          this.config.macros = mappedMacros;
+          if (!mappedMacros.some((m) => m.id === this.ui.editingMacroId)) {
+            this.ui.editingMacroId = mappedMacros[0]?.id || null;
+            this.ui.editingMacroStepIdx = null;
+          }
+        }
+      } else {
+        this.device.rtMacros.slotCount = 0;
+      }
+
+      // 4. Runtime Hold-Tap (zmk__holdtap)
+      this.device.rtHoldTap.supported = det.holdtap.supported;
+      this.device.rtHoldTap.subsystemIndex = det.holdtap.subsystemIndex;
+      if (det.holdtap.supported && det.holdtap.subsystemIndex !== null) {
+        const htSlots = await client.fetchRtHoldTaps(det.holdtap.subsystemIndex);
+        this.device.rtHoldTap.slots = htSlots;
+        this.device.rtHoldTap.activeSlot = htSlots[0]?.slot ?? 0;
+        if (htSlots[0]) {
+          this.config.behaviorSettings = {
+            tappingTermMs: htSlots[0].tappingTermMs,
+            quickTapMs: htSlots[0].quickTapMs,
+            requirePriorIdleMs: htSlots[0].requirePriorIdleMs,
+            flavor: flavorIndexToName(htSlots[0].flavor)
+          };
+        }
+      } else {
+        this.device.rtHoldTap.slots = [];
+      }
+
+      // 5. Runtime Layer LED (pyuron_led via cormoran_custom_settings)
+      const ll = det.layerLed || { supported: false, csSubsystemIndex: null, ledSubsystemIndex: null };
+      this.device.layerLed.supported = ll.supported;
+      this.device.layerLed.csSubsystemIndex = ll.csSubsystemIndex;
+      this.device.layerLed.ledSubsystemIndex = ll.ledSubsystemIndex;
+      if (ll.supported && ll.csSubsystemIndex !== null && ll.ledSubsystemIndex !== null) {
+        const ledCfg = await client.fetchLayerLedConfig(ll.csSubsystemIndex, ll.ledSubsystemIndex);
+        this.device.layerLed.mode = ledCfg.mode;
+        this.device.layerLed.blinkMs = ledCfg.blinkMs;
+        this.device.layerLed.colors = ledCfg.colors;
+        this.device.layerLed.dirty = ledCfg.dirty;
+      }
+
+      this.saveLocal();
+      this.savedBaseline = clone(this.config);
+      this.render();
+    } catch {
+      // ignore optional custom subsystem errors
+    }
+  }
+
+  async loadRipFromDevice() {
+    await this.loadCustomRuntimeSubsystems();
+  }
+
+  async updateLayerLedMode(mode) {
+    const ll = this.device.layerLed;
+    ll.mode = Math.max(0, Math.min(2, Number(mode) || 0));
+    if (this.device.connected && ll.supported && ll.csSubsystemIndex !== null && ll.ledSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeLayerLedSetting(
+          ll.csSubsystemIndex,
+          ll.ledSubsystemIndex,
+          'mode',
+          { int32Value: ll.mode },
+          CS_WRITE_MODE.MEMORY
+        );
+        ll.dirty = true;
+        this.scheduleLedAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('LEDモードの変更に失敗しました', 'Failed to change the LED mode'));
+      }
+    }
+    this.render();
+  }
+
+  async updateLayerLedBlinkMs(blinkMs) {
+    const ll = this.device.layerLed;
+    ll.blinkMs = Math.max(50, Math.min(2000, Number(blinkMs) || 250));
+    if (this.device.connected && ll.supported && ll.csSubsystemIndex !== null && ll.ledSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeLayerLedSetting(
+          ll.csSubsystemIndex,
+          ll.ledSubsystemIndex,
+          'blink_ms',
+          { int32Value: ll.blinkMs },
+          CS_WRITE_MODE.MEMORY
+        );
+        ll.dirty = true;
+        this.scheduleLedAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('LED点滅時間の変更に失敗しました', 'Failed to change the LED blink time'));
+      }
+    }
+    this.render();
+  }
+
+  async updateLayerLedColor(layerIdx, colorId) {
+    const ll = this.device.layerLed;
+    const len = Math.max(8, this.config.layers.length, ll.colors.length);
+    const next = Array.from({ length: Math.min(16, len) }, (_, i) => (ll.colors[i] ?? 0) & 0x07);
+    if (layerIdx >= 0 && layerIdx < next.length) {
+      next[layerIdx] = colorId & 0x07;
+    }
+    ll.colors = next;
+    if (this.device.connected && ll.supported && ll.csSubsystemIndex !== null && ll.ledSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeLayerLedSetting(
+          ll.csSubsystemIndex,
+          ll.ledSubsystemIndex,
+          'layer_colors',
+          { bytesValue: new Uint8Array(next) },
+          CS_WRITE_MODE.MEMORY
+        );
+        ll.dirty = true;
+        this.scheduleLedAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('レイヤーLED色の変更に失敗しました', 'Failed to change the layer LED color'));
+      }
+    }
+    this.render();
+  }
+
+  scheduleLedAutoSave(delayMs = 800) {
+    clearTimeout(this.ledAutoSaveTimer);
+    this.ledAutoSaveTimer = setTimeout(() => this.saveLayerLedToDevice(), delayMs);
+  }
+
+  async saveLayerLedToDevice() {
+    const ll = this.device.layerLed;
+    if (!this.device.connected || !ll.supported || ll.csSubsystemIndex === null || ll.ledSubsystemIndex === null || !ll.dirty) return;
+    if (ll.saving) {
+      this.scheduleLedAutoSave();
+      return;
+    }
+    ll.saving = true;
+    ll.dirty = false;
+    this.render();
+    try {
+      await this.device.client.saveLayerLedConfig(ll.csSubsystemIndex, ll.ledSubsystemIndex);
+    } catch (err) {
+      ll.dirty = true;
+      this.showToast(err?.message || L('レイヤーLED設定の自動保存に失敗しました', 'Failed to auto-save layer LED settings'));
+    } finally {
+      ll.saving = false;
+      this.render();
+    }
+  }
+
+  async resetLayerLedOnDevice() {
+    const ll = this.device.layerLed;
+    if (!this.device.connected || !ll.supported || ll.csSubsystemIndex === null || ll.ledSubsystemIndex === null) return;
+    try {
+      await this.device.client.resetLayerLedConfig(ll.csSubsystemIndex, ll.ledSubsystemIndex);
+      const ledCfg = await this.device.client.fetchLayerLedConfig(ll.csSubsystemIndex, ll.ledSubsystemIndex);
+      ll.mode = ledCfg.mode;
+      ll.blinkMs = ledCfg.blinkMs;
+      ll.colors = ledCfg.colors;
+      ll.dirty = false;
+      this.showToast(L('レイヤーLED設定を初期値に戻しました', 'Layer LED settings reset to defaults'));
+      this.render();
+    } catch (err) {
+      this.showToast(err?.message || L('LED設定のリセットに失敗しました', 'Failed to reset LED settings'));
+    }
+  }
+
+  async saveRtComboToDevice(combo) {
+    const client = this.device.client;
+    const subIdx = this.device.rtCombos.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null || combo?.rtIndex === undefined) return;
+    this.device.rtCombos.saving = true;
+    this.render();
+    try {
+      const devB = appBindingToDeviceBinding(combo.binding, this.device.behaviorCatalog, this.config.layers);
+      if (!devB) {
+        throw new Error(L(`${formatBindingZmk(combo.binding)} は実機ビヘイビアに変換できません。`, `${formatBindingZmk(combo.binding)} cannot be converted to a keyboard behavior.`));
+      }
+      let layerMask = 0;
+      if (combo.enabled === false) {
+        layerMask = RT_COMBO_DISABLED_LAYER_MASK;
+      } else if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+        for (const lIdx of combo.layers) {
+          if (lIdx >= 0 && lIdx < 31) layerMask = (layerMask | ((1 << lIdx) >>> 0)) >>> 0;
+        }
+      }
+      await client.setRtComboField(subIdx, combo.rtIndex, { binding: devB });
+      await client.setRtComboField(subIdx, combo.rtIndex, { timeoutMs: Math.max(15, Number(combo.timeoutMs) || 50) });
+      await client.setRtComboField(subIdx, combo.rtIndex, { requirePriorIdleMs: Number(combo.requirePriorIdleMs ?? -1) });
+      await client.setRtComboField(subIdx, combo.rtIndex, { slowRelease: Boolean(combo.slowRelease) });
+      await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
+      // Re-fetch from device to guarantee UI matches Flash state
+      const refreshed = await client.fetchRtCombos(subIdx);
+      this.device.rtCombos.items = refreshed;
+      this.savedBaseline = clone(this.config);
+      this.showToast(L(`コンボ #${combo.rtIndex} を実機Flashに保存しました（再ビルド不要・即時有効）`, `Saved combo #${combo.rtIndex} to keyboard flash (active now, no rebuild needed)`));
+    } catch (err) {
+      this.showToast(err?.message || L('コンボの実機保存に失敗しました', 'Failed to save the combo to the keyboard'));
+    } finally {
+      this.device.rtCombos.saving = false;
+      this.render();
+    }
+  }
+
+  async resetRtComboOnDevice(combo) {
+    const client = this.device.client;
+    const subIdx = this.device.rtCombos.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null || combo?.rtIndex === undefined) return;
+    try {
+      await client.resetRtCombo(subIdx, combo.rtIndex);
+      await this.loadCustomRuntimeSubsystems();
+      this.showToast(L(`コンボ #${combo.rtIndex} をファームウェア初期値にリセットしました`, `Reset combo #${combo.rtIndex} to firmware defaults`));
+    } catch (err) {
+      this.showToast(err?.message || L('コンボのリセットに失敗しました', 'Failed to reset the combo'));
+    }
+  }
+
+  async saveRtMacroToDevice(macro) {
+    const client = this.device.client;
+    const subIdx = this.device.rtMacros.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null || macro?.rtSlot === undefined) return;
+    this.device.rtMacros.saving = true;
+    this.render();
+    try {
+      const rtSteps = this.uiStepsToRtSteps(macro.steps || []);
+      await client.setRtMacro(subIdx, macro.rtSlot, rtSteps);
+      this.savedBaseline = clone(this.config);
+      this.showToast(L(`マクロ Slot ${macro.rtSlot} (${rtSteps.length}ステップ) を実機Flashに保存しました`, `Saved macro slot ${macro.rtSlot} (${rtSteps.length} steps) to keyboard flash`));
+    } catch (err) {
+      this.showToast(err?.message || L('マクロの実機保存に失敗しました', 'Failed to save the macro to the keyboard'));
+    } finally {
+      this.device.rtMacros.saving = false;
+      this.render();
+    }
+  }
+
+  // Hold-Tap timing is sent to the keyboard (which stores it in flash) shortly after the last edit.
+  scheduleHoldTapAutoSave(slotIdx, delayMs = 600) {
+    const ht = this.device.rtHoldTap;
+    ht.pending = true;
+    ht.pendingSlots = ht.pendingSlots || new Set();
+    ht.pendingSlots.add(slotIdx);
+    clearTimeout(this.holdTapAutoSaveTimer);
+    this.holdTapAutoSaveTimer = setTimeout(() => this.flushHoldTapAutoSave(), delayMs);
+  }
+
+  async flushHoldTapAutoSave() {
+    const ht = this.device.rtHoldTap;
+    if (ht.saving) {
+      this.holdTapAutoSaveTimer = setTimeout(() => this.flushHoldTapAutoSave(), 400);
+      return;
+    }
+    const slots = [...(ht.pendingSlots || [])];
+    ht.pendingSlots = new Set();
+    ht.pending = false;
+    if (slots.length === 0) return;
+    ht.saving = true;
+    this.render();
+    try {
+      for (const slotIdx of slots) await this.saveRtHoldTapToDevice(slotIdx);
+    } finally {
+      ht.saving = false;
+      this.render();
+    }
+  }
+
+  async saveRtHoldTapToDevice(slotIdx) {
+    const client = this.device.client;
+    const subIdx = this.device.rtHoldTap.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    const target = this.device.rtHoldTap.slots.find((s) => s.slot === slotIdx);
+    if (!target) return;
+    try {
+      await client.setRtHoldTap(subIdx, slotIdx, target);
+      if (this.savedBaseline) this.savedBaseline.behaviorSettings = clone(this.config.behaviorSettings);
+    } catch (err) {
+      this.showToast(err?.message || L('Hold-Tap設定の実機保存に失敗しました', 'Failed to save Hold-Tap settings to the keyboard'));
+    }
+  }
+
+  async resetRtHoldTapOnDevice(slotIdx) {
+    const client = this.device.client;
+    const subIdx = this.device.rtHoldTap.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    try {
+      await client.resetRtHoldTap(subIdx, slotIdx);
+      await this.loadCustomRuntimeSubsystems();
+      this.showToast(L(`Hold-Tap Slot ${slotIdx} を初期値にリセットしました`, `Reset Hold-Tap slot ${slotIdx} to defaults`));
+    } catch (err) {
+      this.showToast(err?.message || L('Hold-Tapのリセットに失敗しました', 'Failed to reset Hold-Tap'));
+    }
+  }
+
+  async updateRipField(procId, ripReq, localPatch) {
+    const client = this.device.client;
+    const subIdx = this.device.rip.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    try {
+      await client.ripSetField(subIdx, ripReq);
+      const target = this.device.rip.processors.find((p) => p.id === procId);
+      if (target && localPatch) Object.assign(target, localPatch);
+      this.device.rip.dirty = true;
+      this.scheduleRipAutoSave();
+      this.render();
+    } catch (err) {
+      this.showToast(err?.message || L('実機トラックボール設定の送信に失敗しました', 'Failed to send trackball settings to the keyboard'));
+    }
+  }
+
+  // Speed is shown as a percentage but the firmware stores it as multiplier / divisor.
+  async updateRipScale(procId, mul, div) {
+    const client = this.device.client;
+    const subIdx = this.device.rip.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    const target = this.device.rip.processors.find((p) => p.id === procId);
+    if (target && target.scaleMultiplier === mul && target.scaleDivisor === div) {
+      this.render();
+      return;
+    }
+    try {
+      await client.ripSetField(subIdx, { setScaleMultiplier: { id: procId, value: mul, writeMode: RIP_WRITE_MODE.MEMORY } });
+      await client.ripSetField(subIdx, { setScaleDivisor: { id: procId, value: div, writeMode: RIP_WRITE_MODE.MEMORY } });
+      if (target) Object.assign(target, { scaleMultiplier: mul, scaleDivisor: div });
+      this.device.rip.dirty = true;
+      this.scheduleRipAutoSave();
+      this.render();
+    } catch (err) {
+      this.showToast(err?.message || L('実機トラックボール設定の送信に失敗しました', 'Failed to send trackball settings to the keyboard'));
+    }
+  }
+
+  // Live trackball changes go to RAM right away; flash is written automatically after a short
+  // pause so that dragging a value or typing a number causes one flash write, not dozens.
+  scheduleRipAutoSave(delayMs = 1200) {
+    clearTimeout(this.ripAutoSaveTimer);
+    this.ripAutoSaveTimer = setTimeout(() => this.saveRipToFlash(), delayMs);
+  }
+
+  async saveRipToFlash() {
+    const client = this.device.client;
+    const subIdx = this.device.rip.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null || !this.device.rip.dirty) return;
+    if (this.device.rip.saving) {
+      this.scheduleRipAutoSave();
+      return;
+    }
+    this.device.rip.saving = true;
+    this.device.rip.dirty = false;
+    this.render();
+    try {
+      await client.ripSaveAll(subIdx);
+    } catch (err) {
+      this.device.rip.dirty = true;
+      this.showToast(err?.message || L('トラックボール設定の自動保存に失敗しました', 'Failed to auto-save trackball settings'));
+    } finally {
+      this.device.rip.saving = false;
+      this.render();
+    }
+  }
+
+  async resetRipProcessor(procId) {
+    const client = this.device.client;
+    const subIdx = this.device.rip.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    try {
+      await client.ripResetProcessor(subIdx, procId);
+      await this.loadRipFromDevice();
+      this.device.rip.dirty = true;
+      this.scheduleRipAutoSave(0);
+      this.showToast(L(`Processor #${procId} を初期値にリセットしました`, `Reset processor #${procId} to defaults`));
+    } catch (err) {
+      this.showToast(err?.message || L('リセットに失敗しました', 'Reset failed'));
+    }
+  }
+
+  async saveToDevice() {
+    if (!this.device.client || !this.device.connected || this.device.saving) return;
+    if (this.device.lockState !== LOCK_STATE.UNLOCKED) {
+      this.showToast(L('キーボードがロック中です。&studio_unlock を押してください', 'The keyboard is locked. Press &studio_unlock.'));
+      return;
+    }
+
+    this.device.saving = true;
+    this.render();
+    try {
+      const { diffs, warnings } = await syncAndSaveChangesToDevice(
+        this.device.client,
+        this.config.layers,
+        this.device.snapshotLayers,
+        this.device.behaviorCatalog
+      );
+      await this.loadFromDevice();
+      const msg = warnings.length > 0
+        ? L(`保存完了 (${diffs.totalChanges}件反映 / 注意: ${warnings[0]})`, `Saved (${diffs.totalChanges} changes / note: ${warnings[0]})`)
+        : L(`変更した ${diffs.totalChanges} 件をキーボードに保存しました (Flash書き込み完了)`, `Saved ${diffs.totalChanges} changes to the keyboard (flash write complete)`);
+      this.showToast(msg);
+    } catch (err) {
+      this.showToast(err?.message || L('キーボードへの保存に失敗しました', 'Failed to save to the keyboard'));
+    } finally {
+      this.device.saving = false;
+      this.render();
+    }
+  }
+
+  async discardDeviceChanges() {
+    if (!this.device.client || !this.device.connected) return;
+    try {
+      await this.device.client.discardChanges();
+      await this.loadFromDevice();
+      this.showToast(L('変更を破棄し、キーボード内の保存状態に戻しました', 'Discarded changes and restored the state saved on the keyboard'));
+    } catch (err) {
+      this.showToast(err?.message || L('変更の破棄に失敗しました', 'Failed to discard changes'));
+    }
+  }
+
+  async disconnectDevice() {
+    clearTimeout(this.ripAutoSaveTimer);
+    clearTimeout(this.ledAutoSaveTimer);
+    if (this.device.layerLed?.dirty) {
+      try { await this.saveLayerLedToDevice(); } catch (_) { /* best effort before disconnect */ }
+    }
+    clearTimeout(this.holdTapAutoSaveTimer);
+    if (this.device.rtHoldTap?.pending) {
+      try { await this.flushHoldTapAutoSave(); } catch (_) { /* best effort before disconnect */ }
+    }
+    if (this.device.rip?.dirty) {
+      try { await this.saveRipToFlash(); } catch (_) { /* best effort before disconnect */ }
+    }
+    if (this.device.client) {
+      await this.device.client.disconnect();
+    }
+    this.device.connected = false;
+    this.device.client = null;
+    this.device.snapshotLayers = null;
+    this.device.behaviorCatalog = null;
+    this.device.unsavedOnDevice = false;
+    this.device.rip = {
+      supported: false,
+      subsystemIndex: null,
+      processors: [],
+      dirty: false,
+      saving: false
+    };
+    this.render();
+    this.showToast(L('キーボードから切断しました', 'Disconnected from the keyboard'));
+  }
+
+  isKeyDirty(layerIdx, keyIdx) {
+    if (!this.device.connected || !this.device.snapshotLayers) return false;
+    const cur = this.config.layers[layerIdx]?.bindings?.[keyIdx];
+    const snap = this.device.snapshotLayers[layerIdx]?.bindings?.[keyIdx];
+    if (!snap) return true;
+    return formatBindingZmk(cur) !== formatBindingZmk(snap);
+  }
+
+  renderTrackballSlot(side, extraStyle = '', variant = '') {
+    const ball = this.config.trackballs[side];
+    const eff = getEffectiveTrackballMode(ball, this.ui.activeLayer);
+    const isSelected = this.ui.selection.kind === 'trackball' && this.ui.selection.side === side;
+
+    return `
+      <div class="trackball-slot ${variant} ${isSelected ? 'selected' : ''} ${!ball.enabled ? 'disabled' : ''}"
+           data-select-ball="${side}"
+           style="${extraStyle}"
+           title="${side === 'left' ? this.t('leftBall') : this.t('rightBall')}">
+        <div class="trackball-orb mode-${eff.mode}"></div>
+        <div class="trackball-label">${side === 'left' ? 'L-BALL' : 'R-BALL'}</div>
+      </div>
+    `;
+  }
+
+  renderKeycap(keyDef) {
+    const layer = this.config.layers[this.ui.activeLayer];
+    const binding = layer?.bindings?.[keyDef.id] || { type: 'trans' };
+    const disp = getBindingDisplay(binding, this.config.layers, this.config.meta?.osLayout || 'jis');
+    const isSelected = this.ui.selection.kind === 'key' && this.ui.selection.index === keyDef.id;
+    const isTrans = binding.type === 'trans';
+    const isDirty = this.isKeyDirty(this.ui.activeLayer, keyDef.id);
+    const hasCombo = (this.config.combos || []).some((c) => (c.positions || []).includes(keyDef.id));
+
+    return `
+      <button type="button"
+              class="keycap ${isSelected ? 'selected' : ''} ${isTrans ? 'is-trans' : ''} ${isDirty ? 'is-dirty' : ''}"
+              data-select-key="${keyDef.id}"
+              style="grid-column: ${keyDef.col + 1}; grid-row: ${keyDef.row + 1};"
+              title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
+        <span class="keycap-idx">${keyDef.id}</span>
+        ${hasCombo ? '<span class="keycap-combo-dot" title="Combo"></span>' : ''}
+        ${isDirty ? `<span class="keycap-dirty-dot" title="${L('未保存の変更', 'Unsaved change')}"></span>` : ''}
+        <span class="keycap-tap">${['kp', 'lt', 'mt'].includes(binding.type) && binding.key
+          ? renderModColoredLabel(binding.key, this.config.meta?.osLayout || 'jis')
+          : escapeHtml(disp.tap)}</span>
+        ${disp.hold ? `<span class="keycap-hold badge-${disp.badge}">${escapeHtml(disp.hold)}</span>` : ''}
+      </button>
+    `;
+  }
+
+  renderKeyboardStage() {
+    const leftKeys = KEY_LAYOUT.filter((k) => k.half === 'left').map((k) => this.renderKeycap(k)).join('');
+    const rightKeys = KEY_LAYOUT.filter((k) => k.half === 'right').map((k) => this.renderKeycap(k)).join('');
+    const placement = this.config.trackballs?.placement || 'bottom-gap';
+
+    // 'bottom-gap': balls sit in the empty space of the bottom row, between the thumb keys
+    // (left: between #33 and #34, right: between #37 and #38).
+    const innerLeftBall = placement === 'inner-upper'
+      ? this.renderTrackballSlot('left', 'grid-column: 6; grid-row: 1 / span 2;')
+      : placement === 'bottom-gap'
+        ? this.renderTrackballSlot('left', 'grid-column: 3 / span 2; grid-row: 4;', 'bottom-gap')
+        : '';
+    const innerRightBall = placement === 'inner-upper'
+      ? this.renderTrackballSlot('right', 'grid-column: 1; grid-row: 1 / span 2;')
+      : placement === 'bottom-gap'
+        ? this.renderTrackballSlot('right', 'grid-column: 3 / span 2; grid-row: 4;', 'bottom-gap')
+        : '';
+    const thumbRow = placement === 'thumb-inner'
+      ? `<div class="thumb-trackball-row">
+           ${this.renderTrackballSlot('left')}
+           ${this.renderTrackballSlot('right')}
+         </div>`
+      : '';
+
+    return `
+      <div class="keyboard-stage">
+        <div class="keyboard-split">
+          <div class="half-grid" aria-label="Left half">
+            ${leftKeys}
+            ${innerLeftBall}
+          </div>
+          <div class="half-grid" aria-label="Right half">
+            ${rightKeys}
+            ${innerRightBall}
+          </div>
+        </div>
+        ${thumbRow}
+        <div class="stage-toolbar">
+          <div class="row-gap">
+            <span>${L('40キー配置 (左20 + 右20 + トラックボール2)', '40-key layout (20 left + 20 right + 2 trackballs)')}</span>
+            <span class="pill"><span class="dot" style="background: var(--amber);"></span> ${L('コンボ登録キー', 'Combo keys')}</span>
+          </div>
+          <div class="row-gap">
+            <label class="muted">${this.t('ballPlacement')}:</label>
+            <select class="select-input" data-action="ball-placement">
+              <option value="bottom-gap" ${placement === 'bottom-gap' ? 'selected' : ''}>${this.t('bottomGap')}</option>
+              <option value="inner-upper" ${placement === 'inner-upper' ? 'selected' : ''}>${this.t('innerUpper')}</option>
+              <option value="thumb-inner" ${placement === 'thumb-inner' ? 'selected' : ''}>${this.t('thumbInner')}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderLayerBar() {
+    const tabs = this.config.layers.map((layer, idx) => {
+      const active = idx === this.ui.activeLayer;
+      const ledColor = LAYER_LED_COLORS[(this.device.layerLed.colors[idx] ?? 0) & 0x07] || LAYER_LED_COLORS[0];
+      return `
+        <div class="layer-tab-wrap ${this.ui.ledPopLayer === idx ? 'open' : ''}" data-led-pop-wrap="${idx}">
+          <button type="button" class="layer-tab ${active ? 'active' : ''}" data-layer-idx="${idx}">
+            <span>${idx}: ${escapeHtml(layer.name)}</span>
+            <span class="layer-led-mini ${ledColor.isOff ? 'is-off' : ''}" style="--led:${ledColor.hex}; --led-border:${ledColor.border};" title="${escapeHtml(L(`LED: ${ledColor.name}`, `LED: ${ledColor.nameEn || ledColor.name}`))}"></span>
+          </button>
+          ${this.renderLedPopover(idx)}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="layer-bar">
+        <div class="layer-tabs">
+          ${tabs}
+          <button type="button" class="btn btn-sm" data-action="add-layer">${this.t('addLayer')}</button>
+        </div>
+        <div class="layer-actions">
+          <button type="button" class="btn btn-sm" data-action="rename-layer">${this.t('renameLayer')}</button>
+          <button type="button" class="btn btn-sm" data-action="dup-layer">${this.t('dupLayer')}</button>
+          <button type="button" class="btn btn-sm btn-danger" data-action="del-layer" ${this.config.layers.length <= 1 ? 'disabled' : ''}>${this.t('delLayer')}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Layer LED color is set from a popover that opens while the pointer is over a layer tab.
+  renderLedPopover(idx) {
+    const ll = this.device.layerLed;
+    const isLive = this.device.connected && ll.supported;
+    const curColor = (ll.colors[idx] ?? 0) & 0x07;
+    const curColorObj = LAYER_LED_COLORS[curColor] || LAYER_LED_COLORS[0];
+    const swatches = LAYER_LED_COLORS.map((c) => `
+      <button type="button"
+              class="led-swatch ${curColor === c.id ? 'active' : ''} ${c.isOff ? 'is-off' : ''} ${c.id === 7 || c.id === 3 ? 'is-light' : ''}"
+              style="--swatch-bg:${c.hex}; --swatch-border:${c.border};"
+              title="${escapeHtml(L(c.name, c.nameEn || c.name))}"
+              aria-label="Layer ${idx} ${escapeHtml(L(c.name, c.nameEn || c.name))}"
+              data-led-layer="${idx}"
+              data-led-layer-color="${c.id}">
+        ${c.isOff ? '×' : (curColor === c.id ? '✓' : '')}
+      </button>
+    `).join('');
+    const modeButtons = LAYER_LED_MODES.map((m) => `
+      <button type="button" class="rip-mode-btn ${ll.mode === m.value ? 'active' : ''}" data-led-mode="${m.value}">
+        ${escapeHtml(L(m.label, m.labelEn || m.label))}
+      </button>
+    `).join('');
+    const status = !isLive
+      ? `<span class="led-pop-status muted">${this.device.connected ? L('LEDライブ設定に未対応のファームウェアです', 'Firmware has no live LED settings') : L('未接続（接続後に実機へ反映）', 'Not connected (applies once connected)')}</span>`
+      : ll.saving || ll.dirty
+        ? `<span class="autosave-note saving">${L('保存中…', 'Saving…')}</span>`
+        : `<span class="autosave-note">${L('✓ 自動で保存されます', '✓ Saved automatically')}</span>`;
+    return `
+      <div class="led-pop" role="dialog" aria-label="${escapeHtml(L(`レイヤー ${idx} の LED カラー`, `Layer ${idx} LED color`))}">
+        <div class="led-pop-card" style="--led:${curColorObj.hex}; --led-border:${curColorObj.border};">
+          <div class="led-pop-head">
+            <span class="led-orb ${curColorObj.isOff ? 'is-off' : ''}" aria-hidden="true"></span>
+            <div class="led-pop-title">
+              <strong>${L(`L${idx} の LED カラー`, `L${idx} LED color`)}</strong>
+              <span class="muted">${escapeHtml(L(curColorObj.name, curColorObj.nameEn || curColorObj.name))}</span>
+            </div>
+          </div>
+          <div class="led-swatch-row">${swatches}</div>
+          <div class="led-pop-divider"></div>
+          <div class="led-pop-label">${L('点灯モード（全レイヤー共通）', 'Lighting mode (all layers)')}</div>
+          <div class="rip-mode-seg led-pop-modes">${modeButtons}</div>
+          ${ll.mode === 1 ? `
+            <label class="led-pop-blink">
+              <span>${L('切替時の点滅時間', 'Blink time on switch')}</span>
+              <input type="number" min="50" max="2000" step="50" class="num-input" data-led-blink-ms value="${ll.blinkMs}" />
+              <span class="muted">ms</span>
+            </label>
+          ` : ''}
+          <div class="led-pop-foot">
+            ${status}
+            ${isLive ? `<button type="button" class="btn btn-sm" data-action="led-reset">${L('初期値に戻す', 'Reset to defaults')}</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderBindingControls(binding, scope) {
+    const behaviors = [
+      { id: 'kp', label: L('&kp 通常キー', '&kp Key press') },
+      { id: 'lt', label: L('&lt レイヤー長押し', '&lt Layer-tap') },
+      { id: 'mt', label: L('&mt 修飾長押し', '&mt Mod-tap') },
+      { id: 'mo', label: L('&mo 一時レイヤー', '&mo Momentary layer') },
+      { id: 'to', label: L('&to レイヤー切替', '&to Switch layer') },
+      { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') },
+      { id: 'mkp', label: L('&mkp マウスボタン', '&mkp Mouse button') },
+      { id: 'msc', label: L('&msc スクロール', '&msc Scroll') },
+      { id: 'bt', label: '&bt Bluetooth' },
+      { id: 'macro', label: L('&macro マクロ', '&macro Macro') },
+      { id: 'trans', label: L('&trans 透過 (▽)', '&trans Transparent (▽)') },
+      { id: 'none', label: L('&none 無効 (✕)', '&none None (✕)') }
+    ];
+
+    const layerSelectHtml = (curLayer) => `
+      <select class="select-input" style="width:100%" data-binding-layer data-scope="${scope}">
+        ${this.config.layers.map((l, idx) => `<option value="${idx}" ${Number(curLayer) === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
+      </select>
+    `;
+
+    let extraControls = '';
+    if (binding.type === 'kp' || binding.type === 'lt') {
+      const keyVal = binding.key || '';
+      extraControls += `
+        <div class="field">
+          <label class="field-label">${this.t('modWrappers')}</label>
+          <div class="mod-toggle-row">
+            ${['LC', 'LS', 'LA', 'LG'].map((w) => {
+              const active = splitModWrappers(keyVal).mods.includes(w);
+              const nameMap = { LC: 'Ctrl+', LS: 'Shift+', LA: 'Alt+', LG: 'Win+' };
+              return `<button type="button" class="mod-chip mod-chip-${MOD_WRAP_INFO[w].cls} ${active ? 'active' : ''}" data-toggle-wrap="${w}" data-scope="${scope}">${nameMap[w]}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+    if (binding.type === 'lt' || binding.type === 'mo' || binding.type === 'to' || binding.type === 'tog' || binding.type === 'sl') {
+      extraControls += `
+        <div class="field">
+          <label class="field-label">${this.t('holdLayer')}</label>
+          ${layerSelectHtml(binding.layer ?? 1)}
+        </div>
+      `;
+    }
+    if (binding.type === 'mt') {
+      extraControls += `
+        <div class="field">
+          <label class="field-label">${this.t('holdMod')}</label>
+          <select class="select-input" style="width:100%" data-binding-mod data-scope="${scope}">
+            ${MODIFIER_OPTIONS.map((m) => `<option value="${m.code}" ${binding.mod === m.code ? 'selected' : ''}>${L(m.label, m.labelEn || m.label)} (${m.code})</option>`).join('')}
+          </select>
+        </div>
+      `;
+    }
+    if (binding.type === 'macro') {
+      const macros = this.config.macros || [];
+      const hasRtMacroBehavior = this.device.rtMacros.supported || Boolean(this.device.behaviorCatalog?.byRole?.get('rt_macro'));
+      const slotOptions = hasRtMacroBehavior && !macros.some((m) => m.rtSlot !== undefined)
+        ? Array.from({ length: 8 }, (_, s) => ({ name: `rt_macro_${s}`, rtSlot: s, label: `Slot ${s}: &rt_macro ${s}` }))
+        : [];
+      const allMacroOpts = [
+        ...macros.map((mc) => ({
+          name: mc.name,
+          rtSlot: mc.rtSlot,
+          label: mc.rtSlot !== undefined ? `Slot ${mc.rtSlot}: ${mc.name} (&rt_macro ${mc.rtSlot})` : mc.name
+        })),
+        ...slotOptions
+      ];
+      extraControls += `
+        <div class="field">
+          <label class="field-label">${L('マクロ選択', 'Macro')}</label>
+          <select class="select-input" style="width:100%" data-binding-macro data-scope="${scope}">
+            ${allMacroOpts.length === 0
+              ? L('<option value="">マクロがありません</option>', '<option value="">No macros</option>')
+              : allMacroOpts.map((mc) => {
+                  const val = mc.rtSlot !== undefined ? `rt_slot:${mc.rtSlot}:${mc.name}` : mc.name;
+                  const isSel = mc.rtSlot !== undefined
+                    ? (binding.slot === mc.rtSlot || binding.name === mc.name)
+                    : (binding.name === mc.name);
+                  return `<option value="${escapeHtml(val)}" ${isSel ? 'selected' : ''}>${escapeHtml(mc.label)}</option>`;
+                }).join('')}
+          </select>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="field">
+        <label class="field-label">${this.t('behaviorType')}</label>
+        <div class="behavior-pills">
+          ${behaviors.map((bh) => `
+            <button type="button" class="behavior-pill ${binding.type === bh.id ? 'active' : ''}" data-set-behavior="${bh.id}" data-scope="${scope}">
+              ${escapeHtml(bh.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${extraControls}
+
+      <div class="field">
+        <label class="field-label">${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}</label>
+        <div class="row-gap">
+          <input type="text" class="text-input" style="flex:1; font-family:var(--font-mono);" data-raw-binding-input="${scope}" value="${escapeHtml(formatBindingZmk(binding))}" />
+          <button type="button" class="btn btn-sm" data-action="apply-raw-binding" data-scope="${scope}">${L('適用', 'Apply')}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  renderKeycodePicker(binding, scope, osLayout, keyOnly = false) {
+    const activeCat = scope === 'combo'
+      ? this.ui.comboCategory
+      : scope === 'macro'
+        ? this.ui.macroCategory
+        : this.ui.category;
+    const categories = keyOnly
+      ? KEY_CATEGORIES.filter((c) => !['mouse', 'layer', 'system', 'special'].includes(c.id))
+      : KEY_CATEGORIES;
+
+    const layoutHint = activeCat === 'symbol'
+      ? `<div class="muted" style="font-size:11px; margin-bottom:8px;">
+           ${osLayout === 'jis'
+             ? L('🇯🇵 <strong>日本語 (JIS) 配列</strong>基準の記号一覧です。ボタンに表示された記号がJIS環境でそのまま入力されるZMKキーコードを自動割当てします。', '🇯🇵 Symbols for the <strong>Japanese (JIS) layout</strong>. Each button assigns the ZMK keycode that types that symbol on a JIS system.')
+             : L('🇺🇸 <strong>英語 (US) 配列</strong>基準の記号一覧です。', '🇺🇸 Symbols for the <strong>US layout</strong>.')}
+         </div>`
+      : '';
+
+    return `
+      <div class="cat-tabs">
+        ${categories.map((c) => `
+          <button type="button" class="cat-tab ${activeCat === c.id ? 'active' : ''}" data-cat="${c.id}" data-scope="${scope}">
+            ${this.ui.lang === 'ja' ? c.ja : c.en}
+          </button>
+        `).join('')}
+      </div>
+      ${layoutHint}
+      <div class="keycode-grid">
+        ${this.renderKeycodeGridItems(binding, osLayout, scope, activeCat, keyOnly)}
+      </div>
+    `;
+  }
+
+  renderKeyInspector() {
+    if (this.ui.selection.kind === 'trackball') {
+      return `
+        <div class="tb-live-pane">
+          ${this.renderLiveRipSection()}
+        </div>
+      `;
+    }
+
+    const keyIdx = this.ui.selection.index;
+    const keyDef = KEY_LAYOUT[keyIdx];
+    const binding = this.getSelectedBinding();
+    const osLayout = this.config.meta?.osLayout || 'jis';
+    const isDirty = this.isKeyDirty(this.ui.activeLayer, keyIdx);
+    const snapBinding = isDirty ? this.device.snapshotLayers?.[this.ui.activeLayer]?.bindings?.[keyIdx] : null;
+
+    return `
+      <div class="editor-grid">
+        <div class="panel">
+          <div class="panel-title">
+            <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.label})</span>
+            <span class="pill" style="font-family:var(--font-mono)">${escapeHtml(formatBindingZmk(binding))}</span>
+          </div>
+          ${isDirty && snapBinding ? `
+            <div class="info-banner" style="padding:6px 10px; margin-bottom:10px; font-size:11px;">
+              ${L('実機保存値:', 'Saved on keyboard:')} <code>${escapeHtml(formatBindingZmk(snapBinding))}</code> ${L('→ 変更後:', '→ New:')} <code>${escapeHtml(formatBindingZmk(binding))}</code>
+            </div>
+          ` : ''}
+          ${this.renderBindingControls(binding, 'key')}
+        </div>
+
+        <div class="panel">
+          ${this.renderKeycodePicker(binding, 'key', osLayout, false)}
+        </div>
+      </div>
+    `;
+  }
+
+  renderKeycodeGridItems(binding, osLayout, scope = 'key', cat = this.ui.category, keyOnly = false) {
+    if (!keyOnly && cat === 'mouse') {
+      return [
+        ...MOUSE_BUTTONS.map((m) => `
+          <button type="button" class="keycode-btn ${binding.type === 'mkp' && binding.button === m.code ? 'active' : ''}" data-pick-mkp="${m.code}" data-scope="${scope}">
+            <span class="kc-main">${escapeHtml(m.short)}</span>
+            <span class="kc-sub">${m.code}</span>
+          </button>
+        `),
+        ...MOUSE_SCROLLS.map((s) => `
+          <button type="button" class="keycode-btn ${binding.type === 'msc' && binding.direction === s.code ? 'active' : ''}" data-pick-msc="${s.code}" data-scope="${scope}">
+            <span class="kc-main">${escapeHtml(s.short)}</span>
+            <span class="kc-sub">${s.code}</span>
+          </button>
+        `)
+      ].join('');
+    }
+
+    if (!keyOnly && cat === 'layer') {
+      return this.config.layers.flatMap((l, idx) => [
+        `<button type="button" class="keycode-btn" data-pick-layer-action="mo:${idx}" data-scope="${scope}"><span class="kc-main">&amp;mo ${idx}</span><span class="kc-sub">${escapeHtml(l.short)}</span></button>`,
+        `<button type="button" class="keycode-btn" data-pick-layer-action="to:${idx}" data-scope="${scope}"><span class="kc-main">&amp;to ${idx}</span><span class="kc-sub">${escapeHtml(l.short)}</span></button>`,
+        `<button type="button" class="keycode-btn" data-pick-layer-action="tog:${idx}" data-scope="${scope}"><span class="kc-main">&amp;tog ${idx}</span><span class="kc-sub">${escapeHtml(l.short)}</span></button>`
+      ]).join('');
+    }
+
+    if (!keyOnly && cat === 'system') {
+      return [
+        ...BT_ACTIONS.map((b) => `
+          <button type="button" class="keycode-btn" data-pick-bt="${b.code}" data-scope="${scope}">
+            <span class="kc-main">${b.short}</span>
+            <span class="kc-sub">${b.code}</span>
+          </button>
+        `),
+        ...OUT_ACTIONS.map((o) => `
+          <button type="button" class="keycode-btn" data-pick-out="${o.code}" data-scope="${scope}">
+            <span class="kc-main">${o.short}</span>
+            <span class="kc-sub">${o.code}</span>
+          </button>
+        `),
+        `<button type="button" class="keycode-btn" data-set-behavior="bootloader" data-scope="${scope}"><span class="kc-main">BOOT</span><span class="kc-sub">bootloader</span></button>`,
+        `<button type="button" class="keycode-btn" data-set-behavior="sys_reset" data-scope="${scope}"><span class="kc-main">RESET</span><span class="kc-sub">sys_reset</span></button>`,
+        `<button type="button" class="keycode-btn" data-set-behavior="studio_unlock" data-scope="${scope}"><span class="kc-main">UNLOCK</span><span class="kc-sub">studio</span></button>`
+      ].join('');
+    }
+
+    if (!keyOnly && cat === 'special') {
+      return `
+        <button type="button" class="keycode-btn ${binding.type === 'trans' ? 'active' : ''}" data-set-behavior="trans" data-scope="${scope}" title="${L('透過 (&amp;trans)：このキーには何も割り当てず、下のレイヤー（有効になっている下位レイヤー、最終的にはBASE）と同じ位置のキーの動作をそのまま使います。上のレイヤーで変えたいキーだけ設定し、残りを透過にしておくのが一般的です。', 'Transparent (&amp;trans): assigns nothing to this key and uses the key in the same position on the layer below (an active lower layer, ultimately BASE). Usually you set only the keys you want to change on an upper layer and leave the rest transparent.')}"><span class="kc-main">▽</span><span class="kc-sub">&amp;trans</span></button>
+        <button type="button" class="keycode-btn ${binding.type === 'none' ? 'active' : ''}" data-set-behavior="none" data-scope="${scope}" title="${L('無効 (&amp;none)：押しても何も起きないキーにします。下のレイヤーの動作も使わないため、誤って押したくないキーを止めたいときに使います。', 'None (&amp;none): pressing this key does nothing, and the layer below is not used either. Use it to block a key you do not want to press by accident.')}"><span class="kc-main">✕</span><span class="kc-sub">&amp;none</span></button>
+      `;
+    }
+
+    const items = getPickerKeycodes(cat, osLayout);
+
+    return items.map((item) => {
+      const curKey = String(binding.key || '');
+      const strippedNonShift = curKey.replace(/^(?:(?:LC|LA|LG|RC|RA|RG)\()+/, '').replace(/\)+$/, '');
+      const isKeyBehavior = binding.type === 'kp' || binding.type === 'lt' || binding.type === 'mt';
+      const isActive = isKeyBehavior && (curKey === item.code || strippedNonShift === item.code);
+      return `
+        <button type="button" class="keycode-btn ${isActive ? 'active' : ''}" data-pick-kp="${escapeHtml(item.code)}" data-scope="${scope}" title="${escapeHtml(item.hint)}">
+          <span class="kc-main">${escapeHtml(item.main)}</span>
+          <span class="kc-sub">${escapeHtml(item.sub)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  renderTrackballCard(side) {
+    const ball = this.config.trackballs[side];
+    const title = side === 'left' ? this.t('leftBall') : this.t('rightBall');
+    const excludedSet = new Set(ball.autoMouse?.excludedPositions || []);
+
+    const renderMiniHalf = (half) => KEY_LAYOUT.filter((k) => k.half === half).map((k) => `
+      <button type="button"
+              class="mini-key ${excludedSet.has(k.id) ? 'active' : ''}"
+              style="grid-column:${k.col + 1}; grid-row:${k.row + 1};"
+              data-toggle-excluded="${side}:${k.id}"
+              title="Key #${k.id}">${k.id}</button>
+    `).join('');
+
+    return `
+      <div class="panel">
+        <div class="tb-card-header">
+          <div class="row-gap">
+            <div class="trackball-orb mode-${ball.enabled ? ball.defaultMode : 'disabled'}" style="width:28px;height:28px;margin:0;"></div>
+            <strong>${title}</strong>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" data-tb-toggle="${side}" ${ball.enabled ? 'checked' : ''} />
+            <span>有効</span>
+          </label>
+        </div>
+
+        <div class="tb-grid-2">
+          <div class="field">
+            <label class="field-label">Listener ノード名</label>
+            <input type="text" class="text-input" style="font-family:var(--font-mono)" data-tb-prop="${side}:listenerNode" value="${escapeHtml(ball.listenerNode)}" />
+          </div>
+          <div class="field">
+            <label class="field-label">センサー種別</label>
+            <select class="select-input" style="width:100%" data-tb-prop="${side}:sensorDriver">
+              <option value="pmw3610" ${ball.sensorDriver === 'pmw3610' ? 'selected' : ''}>PMW3610 (省電力)</option>
+              <option value="pat9125" ${ball.sensorDriver === 'pat9125' ? 'selected' : ''}>PAT9125</option>
+              <option value="cirque" ${ball.sensorDriver === 'cirque' ? 'selected' : ''}>Cirque Pinnacle</option>
+              <option value="custom" ${ball.sensorDriver === 'custom' ? 'selected' : ''}>その他</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">基本モード (Base Layer)</label>
+          <div class="row-gap">
+            ${TRACKBALL_MODES.map((m) => `
+              <button type="button" class="behavior-pill ${ball.defaultMode === m.id ? 'active' : ''}" style="flex:1; text-align:center;" data-tb-default-mode="${side}:${m.id}">
+                ${this.ui.lang === 'ja' ? m.ja : m.en}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">解像度 (CPI / DPI): <strong>${ball.cpi}</strong></label>
+          <input type="range" min="200" max="3200" step="200" style="width:100%" data-tb-cpi="${side}" value="${ball.cpi}" />
+        </div>
+
+        <div class="field">
+          <label class="field-label">回転角度補正: <strong>${ball.rotationDegrees || 0}°</strong></label>
+          <input type="range" min="-180" max="180" step="5" style="width:100%" data-tb-rot="${side}" value="${ball.rotationDegrees || 0}" />
+        </div>
+
+        <div class="tb-grid-2">
+          <div class="field">
+            <label class="field-label">カーソル倍率 (Mul / Div)</label>
+            <div class="row-gap">
+              <input type="number" min="1" max="10" class="num-input" data-tb-num="${side}:cursorScaleMul" value="${ball.cursorScaleMul}" />
+              <span>/</span>
+              <input type="number" min="1" max="16" class="num-input" data-tb-num="${side}:cursorScaleDiv" value="${ball.cursorScaleDiv}" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label">スクロール倍率 (Mul / Div)</label>
+            <div class="row-gap">
+              <input type="number" min="1" max="10" class="num-input" data-tb-num="${side}:scrollScaleMul" value="${ball.scrollScaleMul}" />
+              <span>/</span>
+              <input type="number" min="1" max="32" class="num-input" data-tb-num="${side}:scrollScaleDiv" value="${ball.scrollScaleDiv}" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">軸・向き補正</label>
+          <div class="row-gap">
+            <label class="checkbox-row"><input type="checkbox" data-tb-bool="${side}:swapXY" ${ball.swapXY ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
+            <label class="checkbox-row"><input type="checkbox" data-tb-bool="${side}:invertX" ${ball.invertX ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
+            <label class="checkbox-row"><input type="checkbox" data-tb-bool="${side}:invertY" ${ball.invertY ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
+            <label class="checkbox-row"><input type="checkbox" data-tb-bool="${side}:scrollInvertY" ${ball.scrollInvertY ? 'checked' : ''} /> ナチュラルスクロール</label>
+          </div>
+        </div>
+
+        <div class="field" style="padding-top:10px; border-top:1px solid var(--border-subtle);">
+          <div class="row-between" style="margin-bottom:8px;">
+            <label class="checkbox-row">
+              <input type="checkbox" data-tb-automouse-toggle="${side}" ${ball.autoMouse?.enabled ? 'checked' : ''} />
+              <strong>オートマウスレイヤー (zip_temp_layer)</strong>
+            </label>
+          </div>
+          ${ball.autoMouse?.enabled ? `
+            <div class="tb-grid-2">
+              <div class="field">
+                <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
+                <select class="select-input" style="width:100%" data-tb-automouse-layer="${side}">
+                  ${this.config.layers.map((l, idx) => `<option value="${idx}" ${Number(ball.autoMouse.layer) === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
+                <input type="number" min="100" max="5000" step="50" class="num-input" data-tb-automouse-timeout="${side}" value="${ball.autoMouse.timeoutMs}" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">オートマウス解除を無視するキー (excluded-positions: クリックで選択)</label>
+              <div class="mini-keyboard">
+                <div class="mini-half">${renderMiniHalf('left')}</div>
+                <div class="mini-half">${renderMiniHalf('right')}</div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  renderSectionSaveBar(section) {
+    const isTrackball = section === 'trackballs';
+    const diff = computeConfigSectionDiff(this.config, this.savedBaseline);
+    const changes = isTrackball
+      ? diff.trackballChanges
+      : [...diff.comboChanges, ...diff.macroChanges, ...diff.behaviorChanges];
+    const hasChanges = changes.length > 0;
+    const isFileLoaded = this.sources.dts === 'file';
+    const linkedSummary = this.fileStore.getSummary();
+
+    // Firmware behaviors detected from connected keyboard relevant to this section
+    let fwBehaviorsHtml = '';
+    if (this.device.connected && this.device.behaviorCatalog?.list?.length) {
+      const relevant = this.device.behaviorCatalog.list.filter((det) => {
+        const n = (det.displayName || '').toLowerCase();
+        if (isTrackball) {
+          return /mouse|scroll|point|dpi|cpi|ball|sniper|mkp|msc|mmv/.test(n);
+        }
+        return !['key press', 'layer-tap', 'mod-tap', 'momentary layer', 'to layer', 'toggle layer', 'sticky layer', 'transparent', 'none'].includes(n);
+      });
+      if (relevant.length > 0) {
+        fwBehaviorsHtml = `
+          <div style="margin-top:8px; font-size:11px; color:var(--text-secondary);">
+            <span>実機 (${escapeHtml(this.device.name)}) から検出したビヘイビア:</span>
+            <div class="fw-behavior-chips">
+              ${relevant.map((d) => `<span class="pill">${escapeHtml(d.displayName)} (ID:${d.id})</span>`).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const sourceStatusHtml = isFileLoaded
+      ? `<span class="pill" style="border-color:var(--emerald); color:var(--emerald);">📁 読込元: ${escapeHtml(this.sources.dtsLabel)}</span>`
+      : `<span class="pill" style="border-color:var(--amber); color:var(--amber);">⚠ 未読込: 初期プリセット表示中 (実機RPCでは取得不可)</span>`;
+
+    const changePreviewHtml = hasChanges
+      ? `<div class="diff-list">${changes.map((line) => `<div>• ${escapeHtml(line)}</div>`).join('')}</div>`
+      : '';
+
+    const zmkLimitBanner = !isFileLoaded ? `
+      <div class="info-banner warn" style="margin-bottom:12px;">
+        <strong>設定の読み込み・保存について:</strong>
+        ZMKファームウェアの仕様上、USB/BLE（ZMK Studio）接続ではキーマップのみ読み書き可能で、
+        <strong>${isTrackball ? 'トラックボール詳細 (CPI・倍率・オートマウス)' : 'コンボ定義・マクロ定義・Hold-Tapタイミング'}</strong> は実機から取得できません（現在は初期プリセットを表示中）。
+        下の <strong>「📂 .keymap読込」</strong> または <strong>「📁 configフォルダ読込」</strong> からお使いのZMK設定ファイルを開くと実設定が読み込まれ、変更後に <strong>「💾 設定を保存」</strong> でそのまま上書き保存できます。
+      </div>
+    ` : '';
+
+    return `
+      ${zmkLimitBanner}
+      <div class="section-save-bar ${hasChanges ? 'is-dirty' : !isFileLoaded ? 'is-unloaded' : ''}">
+        <div style="flex:1; min-width:260px;">
+          <div class="row-gap">
+            ${sourceStatusHtml}
+            ${hasChanges
+              ? `<span style="color:var(--cyan); font-weight:600; font-size:12px;">未保存の変更 ${changes.length} 件</span>`
+              : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">✓ 変更なし</span>`
+            }
+          </div>
+          ${fwBehaviorsHtml}
+          ${changePreviewHtml}
+        </div>
+        <div class="row-gap">
+          <button type="button" class="btn btn-sm" data-action="open-local-keymap" data-preserve-device="1">📂 .keymap読込</button>
+          <button type="button" class="btn btn-sm" data-action="open-local-folder" data-preserve-device="1">📁 configフォルダ読込</button>
+          <button type="button" class="btn btn-sm" data-action="revert-section" data-section="${section}" ${!hasChanges ? 'disabled' : ''}>↩ 変更を元に戻す</button>
+          <button type="button" class="btn btn-sm btn-success" data-action="save-local-files" data-section-label="${isTrackball ? 'トラックボール設定' : 'コンボ・マクロ設定'}">
+            💾 ${linkedSummary ? `${escapeHtml(linkedSummary)} に上書き保存` : '設定を保存 (.keymap)'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  renderLiveRipSection() {
+    const rip = this.device.rip;
+    const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+
+    if (this.device.connected && rip.supported) {
+      const procs = rip.processors || [];
+      return `
+        <div class="rip-panel">
+          <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+            <div class="row-gap">
+              <span class="pill" style="border-color:var(--emerald); color:var(--emerald);">
+                <span class="dot" style="background:var(--emerald)"></span>
+                ${L(`実機トラックボール ライブ接続中 (cormoran_rip / ${procs.length}基検出)`, `Live trackball connection (cormoran_rip / ${procs.length} detected)`)}
+              </span>
+              ${rip.dirty || rip.saving
+                ? `<span style="color:var(--cyan); font-weight:600; font-size:12px;">${L('保存中…', 'Saving…')}</span>`
+                : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 変更は自動で保存されます', '✓ Changes are saved automatically')}</span>`
+              }
+            </div>
+            <div class="row-gap">
+              <button type="button" class="btn btn-sm" data-action="rip-reload">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
+            </div>
+          </div>
+
+          ${procs.length === 0
+            ? `<p class="muted" style="margin-top:10px;">${L('Runtime Input Processor が検出されませんでした。「🔄 実機再読込」を押してください。', 'No Runtime Input Processor was detected. Press "🔄 Reload from keyboard".')}</p>`
+            : `<div class="rip-card-grid">
+                ${procs.map((p) => {
+                  const speedPct = scaleToPercent(p.scaleMultiplier, p.scaleDivisor);
+                  return `
+                    <div class="rip-card">
+                      <div class="tb-card-header">
+                        <div class="row-gap">
+                          <div class="trackball-orb ${p.xyToScrollEnabled ? 'mode-scroll' : 'mode-cursor'}" style="width:26px;height:26px;margin:0;"></div>
+                          <strong>#${p.id}: ${escapeHtml(p.name || `Processor ${p.id}`)}</strong>
+                          <span class="pill">${speedPct}%</span>
+                        </div>
+                        <div class="row-gap">
+                          <div class="rip-mode-seg" role="radiogroup" aria-label="${L('モード', 'Mode')}">
+                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'true' : 'false'}" class="rip-mode-btn ${p.xyToScrollEnabled ? 'active' : ''}" data-rip-mode="${p.id}:scroll">${L('スクロール', 'Scroll')}</button>
+                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'false' : 'true'}" class="rip-mode-btn ${p.xyToScrollEnabled ? '' : 'active'}" data-rip-mode="${p.id}:cursor">${L('カーソル', 'Cursor')}</button>
+                          </div>
+                          <button type="button" class="btn btn-sm" data-rip-reset="${p.id}">${L('初期値に戻す', 'Reset to defaults')}</button>
+                        </div>
+                      </div>
+
+                      <div class="tb-grid-2">
+                        <div class="field">
+                          <label class="field-label">${L('速度 (%)', 'Speed (%)')}</label>
+                          <div class="pct-row">
+                            <input type="number" min="0.1" max="1000" step="1" class="num-input" data-rip-pct="${p.id}" value="${speedPct}"
+                                   title="${L('100% = センサーそのままの速さ。50%で半分、200%で2倍になります。', '100% = raw sensor speed. 50% is half, 200% is double.')}" />
+                            <span class="pct-unit">%</span>
+                          </div>
+                        </div>
+                        <div class="field">
+                          <label class="field-label">${L('回転角度:', 'Rotation:')} <strong>${p.rotationDegrees}°</strong></label>
+                          <input type="range" min="-180" max="180" step="5" style="width:100%" data-rip-rot="${p.id}" value="${p.rotationDegrees}" />
+                        </div>
+                      </div>
+
+                      <div class="field">
+                        <label class="field-label">${L('軸反転 (即時反映)', 'Axis invert (applied instantly)')}</label>
+                        <div class="row-gap">
+                          <label class="checkbox-row"><input type="checkbox" data-rip-swap="${p.id}" ${p.xySwapEnabled ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
+                          <label class="checkbox-row"><input type="checkbox" data-rip-invx="${p.id}" ${p.xInvert ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
+                          <label class="checkbox-row"><input type="checkbox" data-rip-invy="${p.id}" ${p.yInvert ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
+                        </div>
+                      </div>
+
+                      <div class="tb-grid-2">
+                        <div class="field">
+                          <label class="field-label">${L('軸スナップ', 'Axis snap')}</label>
+                          <select class="select-input" style="width:100%" data-rip-snap="${p.id}">
+                            <option value="${RIP_AXIS_SNAP.NONE}" ${p.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'selected' : ''}>${L('なし', 'None')}</option>
+                            <option value="${RIP_AXIS_SNAP.X}" ${p.axisSnapMode === RIP_AXIS_SNAP.X ? 'selected' : ''}>${L('X軸 (水平優先)', 'X axis (horizontal)')}</option>
+                            <option value="${RIP_AXIS_SNAP.Y}" ${p.axisSnapMode === RIP_AXIS_SNAP.Y ? 'selected' : ''}>${L('Y軸 (垂直優先)', 'Y axis (vertical)')}</option>
+                          </select>
+                        </div>
+                        <div class="field">
+                          <label class="field-label">${L('慣性スクロール', 'Inertial scrolling')}</label>
+                          <label class="checkbox-row" style="margin-top:6px;">
+                            <input type="checkbox" data-rip-inertia="${p.id}" ${p.inertiaEnabled ? 'checked' : ''} />
+                            <span>${L(`慣性ON (減衰 ${p.inertiaDecayPercent}%)`, `Inertia on (decay ${p.inertiaDecayPercent}%)`)}</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
+                        <label class="checkbox-row" style="margin-bottom:6px;">
+                          <input type="checkbox" data-rip-aml-en="${p.id}" ${p.tempLayerEnabled ? 'checked' : ''} />
+                          <strong>${L('オートマウスレイヤー (Temp Layer)', 'Auto mouse layer (temp layer)')}</strong>
+                        </label>
+                        ${p.tempLayerEnabled ? `
+                          <div class="tb-grid-2">
+                            <div class="field">
+                              <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
+                              <select class="select-input" style="width:100%" data-rip-aml-layer="${p.id}">
+                                ${this.config.layers.map((l, idx) => `<option value="${idx}" ${p.tempLayerLayer === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
+                              </select>
+                            </div>
+                            <div class="field">
+                              <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
+                              <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
+                            </div>
+                          </div>
+                        ` : ''}
+                      </div>
+
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </div>
+      `;
+    }
+
+    // Not connected or firmware doesn't have cormoran_rip -> clean live-only connection prompt
+    return `
+      <div class="rip-panel setup-only">
+        <div class="row-between" style="flex-wrap:wrap; gap:12px;">
+          <div style="flex:1; min-width:260px;">
+            <div class="row-gap">
+              <span class="pill" style="border-color:var(--accent); color:var(--accent);">
+                ${L('● トラックボール実機ライブ設定 (cormoran_rip)', '● Live trackball settings (cormoran_rip)')}
+              </span>
+            </div>
+            <p class="muted" style="margin:8px 0 0;">
+              ${this.device.connected
+                ? L(`接続中のキーボード (${escapeHtml(this.device.name)}) から <code>cormoran_rip</code> が検出されませんでした。「🔄 再検出」を押すか、対応ファームウェアを書き込んでください。`, `<code>cormoran_rip</code> was not detected on the connected keyboard (${escapeHtml(this.device.name)}). Press "🔄 Detect again" or flash firmware that supports it.`)
+                : L(`キーボードを USB または Bluetooth で接続すると、実機のトラックボール設定（速度倍率・回転・スクロール化・軸反転・軸スナップ・慣性・オートマウスレイヤー）を読み込んでリアルタイム変更・Flash保存できます。`, `Connect the keyboard over USB or Bluetooth to load its trackball settings (speed, rotation, scroll mode, axis invert, axis snap, inertia, auto mouse layer), change them live and save them to flash.`)}
+            </p>
+          </div>
+          <div class="row-gap">
+            ${!this.device.connected
+              ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-connect">${L('🔌 キーボードに接続', '🔌 Connect keyboard')}</button>`
+              : `<button type="button" class="btn btn-sm" data-action="rip-reload">${L('🔄 再検出', '🔄 Detect again')}</button>`}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderRuntimeSetupBanner(kind) {
+    const what = kind === 'macros' ? L('マクロ', 'macros') : L('コンボ', 'combos');
+    const module = kind === 'macros' ? 'zmk__macros' : 'zmk__combos';
+    return `
+      <div class="empty-state-card">
+        <div class="empty-state-icon">${kind === 'macros' ? '⌨️' : '🎹'}</div>
+        <div class="empty-state-title">${kind === 'macros' ? L('マクロ（実機ライブ編集）', 'Macros (live editing)') : L('コンボ（実機ライブ編集）', 'Combos (live editing)')}</div>
+        <p class="muted">
+          ${this.device.connected
+            ? L(`接続中のキーボード (${escapeHtml(this.device.name)}) から <code>${module}</code> が検出されませんでした。「🔄 再検出」を押すか、対応ファームウェアを書き込んでください。`, `<code>${module}</code> was not detected on the connected keyboard (${escapeHtml(this.device.name)}). Press "🔄 Detect again" or flash firmware that supports it.`)
+            : L(`キーボードを USB または Bluetooth で接続すると、実機の${what}を読み込んでリアルタイムに編集・保存できます。`, `Connect the keyboard over USB or Bluetooth to load its ${what} and edit them live.`)}
+        </p>
+        ${!this.device.connected
+          ? `<button type="button" class="btn btn-primary" data-action="open-connect">${L('🔌 キーボードに接続', '🔌 Connect keyboard')}</button>`
+          : `<button type="button" class="btn" data-action="rip-reload">${L('🔄 再検出', '🔄 Detect again')}</button>`}
+      </div>
+    `;
+  }
+
+  renderCombosTab() {
+    const rtC = this.device.rtCombos.supported;
+    if (!this.device.connected || !rtC) return this.renderRuntimeSetupBanner('combos');
+
+    const combos = (this.config.combos || []).filter((c) => c.rtIndex !== undefined);
+    const activeCombo = combos.find((c) => c.id === this.ui.editingComboId) || combos[0] || null;
+    const osLayout = this.config.meta?.osLayout || 'jis';
+
+    const renderComboMiniHalf = (half, selectedPos) => KEY_LAYOUT.filter((k) => k.half === half).map((k) => {
+      const disp = getBindingDisplay(this.config.layers[0]?.bindings?.[k.id], this.config.layers, osLayout);
+      const isSelected = selectedPos.has(k.id);
+      return `
+        <span class="mini-key ${isSelected ? 'active' : ''}"
+              style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:default; ${isSelected ? '' : 'opacity:0.55;'}"
+              title="#${k.id}">${escapeHtml(disp.tap || String(k.id))}</span>
+      `;
+    }).join('');
+
+    const comboDisp = activeCombo
+      ? getBindingDisplay(activeCombo.binding, this.config.layers, osLayout)
+      : null;
+
+    return `
+      <div class="split-layout">
+        <aside class="panel slot-sidebar">
+          <div class="panel-title">
+            <span>${L('コンボ', 'Combos')}</span>
+            <span class="pill">${L(`実機 ${combos.length}枠`, `${combos.length} slots`)}</span>
+          </div>
+          <div class="slot-list">
+            ${combos.map((c) => {
+              const cd = getBindingDisplay(c.binding, this.config.layers, osLayout);
+              const isEnabled = c.enabled !== false;
+              const posLabel = (c.positions || [])
+                .map((p) => getBindingDisplay(this.config.layers[0]?.bindings?.[p], this.config.layers, osLayout).tap || `#${p}`)
+                .join(' + ');
+              return `
+                <button type="button" class="slot-item ${activeCombo?.id === c.id ? 'active' : ''} ${!isEnabled ? 'is-off' : ''}" data-select-combo="${c.id}">
+                  <span class="slot-num">${c.rtIndex}</span>
+                  <span class="slot-main">
+                    <span class="slot-keys">${escapeHtml(posLabel || c.name)}</span>
+                    <span class="slot-out">→ ${escapeHtml(cd.tap || formatBindingZmk(c.binding))}</span>
+                  </span>
+                  <span class="dot" style="background:${isEnabled ? 'var(--emerald)' : '#9ca3af'}"></span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </aside>
+        <section class="panel">
+          ${activeCombo ? `
+            <div class="panel-title">
+              <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
+            </div>
+            <div class="editor-toolbar">
+              <div class="row-gap">
+                <label class="checkbox-row">
+                  <input type="checkbox" data-combo-enabled ${activeCombo.enabled !== false ? 'checked' : ''} />
+                  <strong>${L('このコンボを有効にする', 'Enable this combo')}</strong>
+                </label>
+                <label class="checkbox-row" style="margin-left:8px;">
+                  <input type="checkbox" data-combo-slow-release ${activeCombo.slowRelease ? 'checked' : ''} />
+                  <span>Slow Release</span>
+                </label>
+              </div>
+              <div class="row-gap">
+                <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
+                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-combo" ${this.device.rtCombos.saving ? 'disabled' : ''}>
+                  ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('💾 実機Flashへ即時保存', '💾 Save to keyboard flash now')}
+                </button>
+              </div>
+            </div>
+
+            <div class="tb-grid-2">
+              <div class="field">
+                <label class="field-label">${L('タイムアウト (ms)', 'Timeout (ms)')}</label>
+                <input type="number" min="15" max="300" class="num-input" data-combo-prop="timeoutMs" value="${activeCombo.timeoutMs}" />
+              </div>
+              <div class="field">
+                <label class="field-label">${L('Prior Idle (ms, -1=無効)', 'Prior idle (ms, -1 = off)')}</label>
+                <input type="number" min="-1" max="400" class="num-input" data-combo-prop="requirePriorIdleMs" value="${activeCombo.requirePriorIdleMs ?? -1}" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">
+                ${L('同時押しキー（ファームウェア定義済み・読み取り専用）', 'Combo keys (defined in firmware, read-only)')}
+              </label>
+              <div class="mini-keyboard">
+                <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
+                <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">${L('有効レイヤー (未選択 = 全レイヤーで有効)', 'Active layers (none selected = all layers)')}</label>
+              <div class="mod-toggle-row">
+                ${this.config.layers.map((l, idx) => {
+                  const active = (activeCombo.layers || []).includes(idx);
+                  return `<button type="button" class="mod-chip ${active ? 'active' : ''}" data-combo-layer-toggle="${idx}">${idx}: ${escapeHtml(l.short)}</button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="combo-binding-box">
+              <label class="field-label">${L('出力バインディング (キーマップタブと同様にボタンで選択)', 'Output binding (pick with the buttons, as on the Keymap tab)')}</label>
+              <div class="combo-preview-row">
+                <div class="combo-preview-cap">
+                  <span>${escapeHtml(comboDisp?.tap || '▽')}</span>
+                  ${comboDisp?.hold ? `<span class="cap-sub">${escapeHtml(comboDisp.hold)}</span>` : ''}
+                </div>
+                <div style="flex:1;">
+                  <div style="font-weight:700; font-size:13px;">${L('現在の出力', 'Current output')}</div>
+                  <div class="muted" style="font-family:var(--font-mono);">${escapeHtml(formatBindingZmk(activeCombo.binding))}</div>
+                </div>
+              </div>
+
+              ${this.renderBindingControls(activeCombo.binding, 'combo')}
+
+              <div class="inline-picker-box">
+                ${this.renderKeycodePicker(activeCombo.binding, 'combo', osLayout, false)}
+              </div>
+            </div>
+          ` : L('<p class="muted">実機からコンボ枠が読み込まれませんでした。上の「🔄 実機再読込」を押してください。</p>', '<p class="muted">No combo slots were loaded from the keyboard. Press "🔄 Reload from keyboard" above.</p>')}
+        </section>
+      </div>
+    `;
+  }
+
+  renderMacrosTab() {
+    const rtM = this.device.rtMacros.supported;
+    if (!this.device.connected || !rtM) return this.renderRuntimeSetupBanner('macros');
+
+    const macros = (this.config.macros || []).filter((m) => m.rtSlot !== undefined);
+    const activeMacro = macros.find((m) => m.id === this.ui.editingMacroId) || macros[0] || null;
+    const osLayout = this.config.meta?.osLayout || 'jis';
+    const isLiveMacros = activeMacro !== null;
+    const activeStepIdx = this.ui.editingMacroStepIdx;
+    const activeMacroStep = (activeMacro && activeStepIdx !== null && activeMacro.steps?.[activeStepIdx])
+      ? activeMacro.steps[activeStepIdx]
+      : null;
+
+    return `
+      <div class="split-layout">
+        <aside class="panel slot-sidebar">
+          <div class="panel-title">
+            <span>${L('マクロ', 'Macros')}</span>
+            <span class="pill">${L(`実機 ${macros.length}枠`, `${macros.length} slots`)}</span>
+          </div>
+          <div class="slot-list">
+            ${macros.map((m) => `
+              <button type="button" class="slot-item ${activeMacro?.id === m.id ? 'active' : ''}" data-select-macro="${m.id}">
+                <span class="slot-num">${m.rtSlot}</span>
+                <span class="slot-main">
+                  <span class="slot-keys">${escapeHtml(m.name)}</span>
+                  <span class="slot-out">${L(`${(m.steps || []).length} ステップ`, `${(m.steps || []).length} steps`)}</span>
+                </span>
+              </button>
+            `).join('')}
+          </div>
+        </aside>
+        <section class="panel">
+          ${isLiveMacros ? `
+            <div class="panel-title">
+              <span>${L(`マクロ Slot ${activeMacro.rtSlot}`, `Macro slot ${activeMacro.rtSlot}`)}: ${escapeHtml(activeMacro.name)}</span>
+              <div class="row-gap">
+                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-macro" ${this.device.rtMacros.saving ? 'disabled' : ''}>
+                  ${this.device.rtMacros.saving ? L('保存中…', 'Saving…') : L(`💾 Slot ${activeMacro.rtSlot} を実機Flashへ保存`, `💾 Save slot ${activeMacro.rtSlot} to keyboard flash`)}
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">
+                ${L(`ステップ (キーマップ・コンボからは「マクロ (&amp;macro) → Slot ${activeMacro.rtSlot}」で割り当てできます)`, `Steps (assign from the keymap or combos with "Macro (&amp;macro) → Slot ${activeMacro.rtSlot}")`)}
+              </label>
+              ${(activeMacro.steps || []).map((st, idx) => {
+                const isEditing = activeStepIdx === idx;
+                return `
+                  <div class="macro-step-row ${isEditing ? 'active' : ''}">
+                    <select class="select-input" data-macro-step-action="${idx}">
+                      <option value="tap" ${st.action === 'tap' ? 'selected' : ''}>Tap</option>
+                      <option value="press" ${st.action === 'press' ? 'selected' : ''}>Press</option>
+                      <option value="release" ${st.action === 'release' ? 'selected' : ''}>Release</option>
+                    </select>
+                    <button type="button" class="btn btn-sm ${isEditing ? 'btn-primary' : ''}" style="flex:1; justify-content:space-between;" data-select-macro-step="${idx}">
+                      <strong>${escapeHtml(getKeyLabel(st.key || 'SPACE', osLayout))}</strong>
+                      <span style="font-family:var(--font-mono); opacity:0.8;">${escapeHtml(st.key || 'SPACE')}</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger" data-macro-del-step="${idx}">✕</button>
+                  </div>
+                `;
+              }).join('')}
+              <div class="row-gap" style="margin-top:8px;">
+                <button type="button" class="btn btn-sm" data-action="add-macro-step">${L('+ ステップ追加', '+ Add step')}</button>
+                <button type="button" class="btn btn-sm" data-action="clear-macro-steps">${L('ステップを空にする', 'Clear steps')}</button>
+              </div>
+            </div>
+            ${activeMacroStep ? `
+              <div class="inline-picker-box">
+                <div class="row-between" style="margin-bottom:8px;">
+                  <strong style="font-size:12px;">${L(`ステップ #${activeStepIdx + 1} のキーを選択`, `Choose a key for step #${activeStepIdx + 1}`)}</strong>
+                  <div class="row-gap">
+                    <button type="button" class="btn btn-sm" data-action="close-macro-picker">${L('閉じる', 'Close')}</button>
+                  </div>
+                </div>
+                <div class="mod-toggle-row" style="margin-bottom:10px;">
+                  ${['LC', 'LS', 'LA', 'LG'].map((w) => {
+                    const active = splitModWrappers(activeMacroStep.key || '').mods.includes(w);
+                    const nameMap = { LC: 'Ctrl+', LS: 'Shift+', LA: 'Alt+', LG: 'Win+' };
+                    return `<button type="button" class="mod-chip mod-chip-${MOD_WRAP_INFO[w].cls} ${active ? 'active' : ''}" data-toggle-wrap="${w}" data-scope="macro">${nameMap[w]}</button>`;
+                  }).join('')}
+                </div>
+                ${this.renderKeycodePicker({ type: 'kp', key: activeMacroStep.key }, 'macro', osLayout, true)}
+              </div>
+            ` : ''}
+          ` : L('<p class="muted">実機からマクロスロットが読み込まれませんでした。</p>', '<p class="muted">No macro slots were loaded from the keyboard.</p>')}
+        </section>
+      </div>
+    `;
+  }
+
+  // Hold-Tap timing lives on the keymap tab; edits go to the keyboard straight away (debounced).
+  renderHoldTapPanel() {
+    const ht = this.device.rtHoldTap;
+    if (!this.device.connected || !ht.supported || ht.slots.length === 0) return '';
+    const activeHtSlotObj = ht.slots.find((s) => s.slot === ht.activeSlot) || ht.slots[0];
+    return `
+      <section class="panel holdtap-panel">
+        <div class="panel-title">
+          <span>⏱ Hold-Tap (&amp;mt_rt / &amp;lt_rt) ${L('タイミング調整', 'timing')}</span>
+          <div class="row-gap">
+            ${ht.saving || ht.pending
+              ? `<span class="autosave-note saving">${L('保存中…', 'Saving…')}</span>`
+              : `<span class="autosave-note">${L('✓ 変更は自動で保存されます', '✓ Changes are saved automatically')}</span>`}
+            <button type="button" class="btn btn-sm" data-action="rt-reset-holdtap">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
+          </div>
+        </div>
+        ${ht.slots.length > 1 ? `
+          <div class="rip-mode-seg ht-slot-seg">
+            ${ht.slots.map((sl) => {
+              const bInfo = this.device.behaviorCatalog?.byId?.get(sl.behaviorId);
+              const label = bInfo?.displayName || (sl.slot === 0 ? 'mt_rt (Mod-Tap)' : sl.slot === 1 ? 'lt_rt (Layer-Tap)' : `Slot ${sl.slot}`);
+              return `<button type="button" class="rip-mode-btn ${activeHtSlotObj?.slot === sl.slot ? 'active' : ''}" data-select-ht-slot="${sl.slot}">${escapeHtml(label)}</button>`;
+            }).join('')}
+          </div>
+        ` : ''}
+          <div class="ht-grid">
+            <div class="field">
+              <label class="field-label">Tapping Term (ms)</label>
+              <input type="number" min="80" max="500" step="10" class="num-input" data-beh-prop="tappingTermMs" value="${activeHtSlotObj.tappingTermMs}" />
+            </div>
+            <div class="field">
+              <label class="field-label">Quick Tap (ms)</label>
+              <input type="number" min="0" max="400" step="10" class="num-input" data-beh-prop="quickTapMs" value="${activeHtSlotObj.quickTapMs}" />
+            </div>
+            <div class="field">
+              <label class="field-label">Flavor</label>
+              <select class="select-input" style="width:100%" data-beh-prop="flavor">
+                ${RT_HOLDTAP_FLAVOR_NAMES.map((flName) => {
+                  const curFl = flavorIndexToName(activeHtSlotObj.flavor);
+                  return `<option value="${flName}" ${curFl === flName ? 'selected' : ''}>${flName}${flName === 'balanced' ? L(' (推奨)', ' (recommended)') : ''}</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label">Require Prior Idle (ms)</label>
+              <input type="number" min="-1" max="400" step="10" class="num-input" data-beh-prop="requirePriorIdleMs" value="${activeHtSlotObj.requirePriorIdleMs}" />
+            </div>
+          </div>
+      </section>
+    `;
+  }
+
+  renderExportTab() {
+    const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+    const keymapCode = generateZmkKeymap(this.config, {
+      includeTrackballs: this.ui.includeTrackballsInKeymap
+    });
+    const confCode = generateZmkConf(this.config);
+    const activeCode = this.ui.exportView === 'keymap' ? keymapCode : confCode;
+    const activeFilename = this.ui.exportView === 'keymap' ? `${kbName}.keymap` : `${kbName}.conf`;
+
+    return `
+      <div class="panel">
+        <div class="panel-title">
+          <div class="row-gap">
+            <button type="button" class="btn btn-sm ${this.ui.exportView === 'keymap' ? 'btn-primary' : ''}" data-export-view="keymap">${escapeHtml(kbName)}.keymap</button>
+            <button type="button" class="btn btn-sm ${this.ui.exportView === 'conf' ? 'btn-primary' : ''}" data-export-view="conf">${escapeHtml(kbName)}.conf</button>
+            <label class="checkbox-row" style="margin-left:8px;">
+              <input type="checkbox" data-include-tb ${this.ui.includeTrackballsInKeymap ? 'checked' : ''} />
+              <span>${this.t('includeTrackballsInKeymap')}</span>
+            </label>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="btn btn-sm" data-action="copy-code">${L('📋 コピー', '📋 Copy')}</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="download-active">⬇ ${escapeHtml(activeFilename)}</button>
+            <button type="button" class="btn btn-sm" data-action="download-json">⬇ Project (.json)</button>
+          </div>
+        </div>
+        <pre class="code-block">${escapeHtml(activeCode)}</pre>
+      </div>
+    `;
+  }
+
+  renderDeviceBar() {
+    if (!this.device.connected) return '';
+    const isUnlocked = this.device.lockState === LOCK_STATE.UNLOCKED;
+    const diffs = computeKeymapDiff(this.config.layers, this.device.snapshotLayers);
+    const secDiff = computeConfigSectionDiff(this.config, this.savedBaseline);
+    const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
+    const hasNonKeymapChanges = secDiff.totalNonKeymapChanges > 0;
+    const barClass = !isUnlocked ? 'locked' : (hasKeymapChanges || hasNonKeymapChanges) ? 'dirty' : 'synced';
+    const transportBadge = this.device.transportType === 'ble' ? 'BLE' : 'USB';
+
+    return `
+      <div class="device-bar device-bar-inline ${barClass}">
+          <div class="device-bar-status">
+            <span class="pill">
+              <span class="dot" style="background:${isUnlocked ? 'var(--emerald)' : 'var(--amber)'}"></span>
+              ${escapeHtml(this.device.name)} (${transportBadge})
+            </span>
+            ${!isUnlocked
+              ? `<span style="color:var(--amber); font-weight:600; font-size:12px;">${L('🔒 ロック中 — キーボードの', '🔒 Locked — press the')} <code>&amp;studio_unlock</code> ${L('キーを押してください', 'key on the keyboard')}</span>`
+              : hasKeymapChanges
+                ? `<button type="button" class="device-bar-diff-toggle" data-action="toggle-diff-list" title="${this.device.showDiffList ? L('変更一覧を隠す', 'Hide changes') : L('変更箇所を確認', 'Show changes')}">${L(`未保存の変更 ${diffs.totalChanges} 件`, `${diffs.totalChanges} unsaved changes`)} ${this.device.showDiffList ? '▴' : '▾'}</button>`
+                : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 実機キーマップ同期済み', '✓ Keymap synced with keyboard')}</span>`
+            }
+            ${hasNonKeymapChanges
+              ? `<span class="pill" style="border-color:var(--amber); color:var(--amber);">${L(`トラックボール/コンボ等 変更 ${secDiff.totalNonKeymapChanges} 件`, `${secDiff.totalNonKeymapChanges} trackball/combo changes`)}</span>`
+              : ''
+            }
+          </div>
+        <div class="device-bar-actions">
+          ${isUnlocked ? `
+            <button type="button" class="btn btn-sm" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
+            <button type="button" class="btn btn-sm" data-action="discard-device" ${!hasKeymapChanges ? 'disabled' : ''}>${L('↩ 実機変更破棄', '↩ Discard keyboard changes')}</button>
+            <button type="button" class="btn btn-sm btn-success" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
+              ${this.device.saving ? L('保存中…', 'Saving…') : `💾 ${this.t('saveToKeyboard')}`}
+            </button>
+          ` : `
+            <button type="button" class="btn btn-sm btn-primary" data-action="check-unlock">${L('🔓 ロック状態を再確認', '🔓 Check lock again')}</button>
+          `}
+          ${hasNonKeymapChanges ? `
+            <button type="button" class="btn btn-sm btn-primary" data-action="save-local-files" data-section-label="${L('トラックボール・コンボ設定', 'trackball & combo settings')}">${L('💾 .keymapへ保存', '💾 Save to .keymap')}</button>
+          ` : ''}
+          <button type="button" class="btn btn-sm btn-danger" data-action="disconnect-device">${L('切断', 'Disconnect')}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // The device bar sits in the tab row; the optional change list opens below it in the page body.
+  renderDeviceDiffList() {
+    if (!this.device.connected || !this.device.showDiffList) return '';
+    const diffs = computeKeymapDiff(this.config.layers, this.device.snapshotLayers);
+    if (diffs.totalChanges === 0) return '';
+    const items = [
+      ...diffs.renamedLayers.map((r) => L(`Layer ${r.layerIndex} 名前: "${r.from}" → "${r.to}"`, `Layer ${r.layerIndex} name: "${r.from}" → "${r.to}"`)),
+      ...diffs.addedLayers.map((a) => L(`Layer ${a.layerIndex} 追加: ${a.layer.name}`, `Layer ${a.layerIndex} added: ${a.layer.name}`)),
+      ...diffs.removedLayerIndices.map((idx) => L(`Layer ${idx} 削除`, `Layer ${idx} removed`)),
+      ...diffs.changedBindings.map((c) => `L${c.layerIndex} Key#${c.keyPosition}: ${c.from} → ${c.to}`)
+    ];
+    return `<div class="diff-list device-diff-list">${items.map((it) => `<div>• ${escapeHtml(it)}</div>`).join('')}</div>`;
+  }
+
+  renderConnectModal() {
+    if (!this.device.connectModalOpen) return '';
+    const { isSecure, hasSerial, hasBle } = checkTransportSupport();
+    const busy = this.device.connecting;
+    const hasLocalBle = this.device.localBleAvailable;
+    const canBle = hasLocalBle || (hasBle && isSecure);
+    const bleDevices = this.device.localBleDevices || [];
+
+    return `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <div class="modal-card">
+          <div class="panel-title">
+            <span>${L('🔌 キーボードに接続 (ZMK Studio RPC)', '🔌 Connect keyboard (ZMK Studio RPC)')}</span>
+            <button type="button" class="btn btn-sm" data-action="close-connect">✕</button>
+          </div>
+          <p class="muted">
+            ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードに接続し、現在のキーマップ・レイヤーを読み込んで、変更した箇所を実機Flashメモリへ保存します。', 'Connects to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> enabled, loads its current keymap and layers, and saves your changes to its flash memory.')}
+          </p>
+          ${!isSecure ? `
+            <div class="info-banner warn">
+              ${L('⚠ 現在', '⚠ This page is open via')} <code>file://</code> ${L('等で開いているため一部ブラウザAPIが制限される場合があります。', 'or similar, so some browser APIs may be restricted.')}
+              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('で開くとUSB・Bluetooth接続がフル利用できます。', 'to use USB and Bluetooth connections fully.')}
+            </div>
+          ` : ''}
+          <div class="connect-option-grid">
+            <button type="button" class="connect-card" data-action="connect-serial" ${!hasSerial || busy ? 'disabled' : ''}>
+              <strong>${L('🔌 USBケーブル接続 (Web Serial)', '🔌 USB cable (Web Serial)')}</strong>
+              <span class="muted">${L('USBでPCに繋いでいる場合（左手側・マスター側を接続）', 'When connected to the PC by USB (connect the left / central half)')}</span>
+              <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
+            </button>
+            <button type="button" class="connect-card ${this.device.localBleOpen ? 'active' : ''}" data-action="${hasLocalBle ? 'open-local-ble' : 'connect-ble'}" ${!canBle || busy ? 'disabled' : ''}>
+              <strong>${L('📶 Bluetooth接続', '📶 Bluetooth')} ${hasLocalBle ? L('(Windows BLE対応)', '(Windows BLE)') : '(Web BLE)'}</strong>
+              <span class="muted">${hasLocalBle
+                ? L('Windowsにペアリング済みのZMKキーボードへ直接接続', 'Connect directly to a ZMK keyboard paired with Windows')
+                : L('ZMK Studio BLEサービス経由でワイヤレス接続', 'Wireless connection via the ZMK Studio BLE service')}</span>
+              <span class="pill" ${hasLocalBle ? 'style="border-color:rgba(30,130,76,0.35); color:var(--emerald);"' : ''}>${hasLocalBle ? L('Windowsネイティブ利用可能', 'Windows native available') : (hasBle && isSecure ? L('利用可能', 'Available') : L('Chrome/Edge + localhost必須', 'Requires Chrome/Edge + localhost'))}</span>
+            </button>
+          </div>
+          ${hasLocalBle && this.device.localBleOpen ? `
+            <div class="ble-device-panel">
+              <div class="row-between" style="margin-bottom:10px;">
+                <strong style="font-size:13px;">${L('📶 Windowsペアリング済み Bluetooth デバイス', '📶 Bluetooth devices paired with Windows')}</strong>
+                <div class="row-gap">
+                  <button type="button" class="btn btn-sm" data-action="rescan-local-ble" ${this.device.localBleScanning || busy ? 'disabled' : ''}>
+                    ${this.device.localBleScanning ? L('スキャン中…', 'Scanning…') : L('🔄 再スキャン', '🔄 Rescan')}
+                  </button>
+                </div>
+              </div>
+              ${this.device.localBleScanning ? `
+                <p class="muted" style="margin:8px 0;">${L('ペアリング済みBluetoothデバイスのZMK Studio対応状況を確認中…', 'Checking paired Bluetooth devices for ZMK Studio support…')}</p>
+              ` : bleDevices.length === 0 ? `
+                <p class="muted" style="margin:8px 0;">${L('ペアリング済みのBLEデバイスが見つかりませんでした。Windowsの「設定 ＞ Bluetooth とデバイス」でキーボードをペアリング・接続してから再スキャンしてください。', 'No paired BLE devices were found. Pair and connect the keyboard in Windows Settings > Bluetooth & devices, then rescan.')}</p>
+              ` : `
+                <div class="ble-device-list">
+                  ${bleDevices.map((d) => `
+                    <div class="ble-device-row ${d.hasStudioService ? 'studio-ready' : ''}">
+                      <div class="ble-device-meta">
+                        <div class="row-gap">
+                          <strong>${escapeHtml(d.name)}</strong>
+                          ${d.hasStudioService
+                            ? `<span class="pill" style="border-color:rgba(30,130,76,0.4); color:var(--emerald);">${L('✓ ZMK Studio対応・接続中', '✓ ZMK Studio supported, connected')}</span>`
+                            : d.connected
+                              ? `<span class="pill">${L('接続中 (Studio未検出)', 'Connected (Studio not detected)')}</span>`
+                              : `<span class="pill">${L('未接続', 'Not connected')}</span>`
+                          }
+                        </div>
+                        <span class="muted" style="font-size:11px;">${d.hasStudioService
+                          ? L(`GATT RPC利用可能 (${escapeHtml(d.charProps || 'Indicate')})`, `GATT RPC available (${escapeHtml(d.charProps || 'Indicate')})`)
+                          : d.connected
+                            ? L('ZMK Studioサービスが未有効か、キーボード側で無効になっています', 'The ZMK Studio service is not enabled or is disabled on the keyboard')
+                            : L('キーボードの電源を入れてWindowsと接続してください', 'Turn the keyboard on and connect it to Windows')}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-sm ${d.hasStudioService ? 'btn-primary' : ''}"
+                        data-connect-local-ble="${escapeHtml(d.id)}"
+                        ${busy ? 'disabled' : ''}
+                      >${d.hasStudioService ? L('接続', 'Connect') : L('接続試行', 'Try to connect')}</button>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+              ${hasBle && isSecure ? `
+                <div class="row-between" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border-subtle);">
+                  <span class="muted" style="font-size:11px;">${L('未ペアリング機器を探す場合:', 'To find unpaired devices:')}</span>
+                  <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''}>${L('ブラウザ標準 Web Bluetooth (全デバイス)', 'Browser Web Bluetooth (all devices)')}</button>
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+          ${!hasLocalBle && hasBle && isSecure ? `
+            <div class="row-between" style="margin-bottom:10px;">
+              <span class="muted" style="font-size:11.5px;">${L('デバイス一覧にキーボードが出ない場合:', 'If the keyboard is not listed:')}</span>
+              <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''}>${L('全BLEデバイスから選択 (Web BLE)', 'Choose from all BLE devices (Web BLE)')}</button>
+            </div>
+          ` : ''}
+          ${busy ? `<p class="muted">${L('接続中…', 'Connecting…')} ${this.device.localBleOpen ? L('キーボードとBluetooth GATTセッションを確立しています…', 'Opening a Bluetooth GATT session with the keyboard…') : L('ブラウザのデバイス選択ダイアログからキーボードを選んでください。', 'Choose the keyboard in the browser\'s device picker.')}</p>` : ''}
+          ${this.device.connectError ? `<p style="color:var(--rose); font-size:12px;">${escapeHtml(this.device.connectError)}</p>` : ''}
+          <div class="info-banner" style="margin-bottom:0;">
+            <strong>${L('接続後の手順:', 'After connecting:')}</strong><br/>
+            ${L('1. キーボードがロック中の場合は、キーボード上の', '1. If the keyboard is locked, press the')} <code>&amp;studio_unlock</code> ${L('キーを押します。<br/>', 'key on the keyboard.<br/>')}
+            ${L('2. 実機内の設定が自動で読み込まれ、変更したキーはブルーのドットで強調表示されます。', '2. The keyboard\'s settings load automatically, and keys you change are marked with a blue dot.')}<br/>
+            ${L('3. 編集後、上部の <strong>「変更をキーボードに保存」</strong> を押すとFlashに永続保存されます。', '3. When you are done, press <strong>"Save Changes to Keyboard"</strong> at the top to save them to flash.')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderImportModal() {
+    if (!this.ui.importModalOpen) return '';
+    return `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <div class="modal-card">
+          <div class="panel-title">
+            <span>${L('.keymap / .json インポート', 'Import .keymap / .json')}</span>
+            <button type="button" class="btn btn-sm" data-action="close-import">✕</button>
+          </div>
+          <p class="muted">${L('既存の ZMK <code>.keymap</code> ファイルまたはこのツールで保存した <code>.json</code> を読み込めます。', 'Load an existing ZMK <code>.keymap</code> file or a <code>.json</code> saved by this tool.')}</p>
+          <div class="field">
+            <input type="file" accept=".keymap,.dtsi,.json,.txt" data-import-file />
+          </div>
+          <div class="field">
+            <label class="field-label">${L('または内容を直接貼り付け', 'Or paste the contents')}</label>
+            <textarea class="text-input" rows="10" style="font-family:var(--font-mono);" data-import-textarea placeholder="/ { keymap { ... }; };">${escapeHtml(this.ui.importText)}</textarea>
+          </div>
+          ${this.ui.importError ? `<p style="color:var(--rose); font-size:12px;">${escapeHtml(this.ui.importError)}</p>` : ''}
+          <div class="row-between">
+            <button type="button" class="btn" data-action="close-import">${L('キャンセル', 'Cancel')}</button>
+            <button type="button" class="btn btn-primary" data-action="run-import">${L('読み込む', 'Load')}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  render() {
+    const osLayout = this.config.meta?.osLayout || 'jis';
+
+    let mainBody = '';
+    if (this.ui.activeTab === 'keymap') {
+      mainBody = `
+        ${this.renderLayerBar()}
+        ${this.renderKeyboardStage()}
+        ${this.renderKeyInspector()}
+        ${this.renderHoldTapPanel()}
+      `;
+    } else if (this.ui.activeTab === 'combos') {
+      mainBody = this.renderCombosTab();
+    } else if (this.ui.activeTab === 'macros') {
+      mainBody = this.renderMacrosTab();
+    } else if (this.ui.activeTab === 'test') {
+      mainBody = '<div class="tt-host" data-tt-host></div>';
+    } else {
+      mainBody = this.renderExportTab();
+    }
+
+    this.root.innerHTML = `
+      <div class="app-shell">
+        <header class="app-header">
+          <div class="brand">
+            <div class="brand-icon">40</div>
+            <div>
+              <div class="brand-title">${this.t('appTitle')}</div>
+              <div class="brand-sub">${this.t('appSub')}</div>
+            </div>
+          </div>
+          <div class="header-controls">
+            <button type="button" class="btn" data-action="undo" ${this.undoStack.length === 0 ? 'disabled' : ''}>↶ ${this.t('undo')}</button>
+            <button type="button" class="btn" data-action="redo" ${this.redoStack.length === 0 ? 'disabled' : ''}>↷ ${this.t('redo')}</button>
+            <label class="header-select" title="${L('OSのキーボード配列 (JIS日本語 / US英語)', 'Keyboard layout of your OS (Japanese JIS / US English)')}">
+              <span class="header-select-label">${this.t('osLayoutLabel')}</span>
+              <select class="select-input" data-os-layout-select>
+                <option value="jis" ${osLayout === 'jis' ? 'selected' : ''}>${L('JIS (日本語)', 'JIS (Japanese)')}</option>
+                <option value="us" ${osLayout === 'us' ? 'selected' : ''}>${L('US (英語)', 'US (English)')}</option>
+              </select>
+            </label>
+            <label class="header-select">
+              <span class="header-select-label">${this.t('langLabel')}</span>
+              <select class="select-input" data-lang-select>
+                <option value="ja" ${this.ui.lang === 'ja' ? 'selected' : ''}>日本語</option>
+                <option value="en" ${this.ui.lang === 'en' ? 'selected' : ''}>English</option>
+              </select>
+            </label>
+            <button type="button" class="btn" data-action="open-import">📥 ${this.t('importBtn')}</button>
+            ${this.device.connected
+              ? `<button type="button" class="btn btn-success" data-action="open-connect">🔌 ${escapeHtml(this.device.name)}</button>`
+              : `<button type="button" class="btn btn-primary" data-action="open-connect">🔌 ${this.t('connectBtn')}</button>`
+            }
+            <button type="button" class="btn" data-goto-tab="export">📤 ${this.t('exportBtn')}</button>
+          </div>
+        </header>
+
+        <nav class="nav-bar">
+          <div class="nav-tabs">
+            <button type="button" class="nav-tab ${this.ui.activeTab === 'keymap' ? 'active' : ''}" data-goto-tab="keymap">${this.t('tabKeymap')}</button>
+            <button type="button" class="nav-tab ${this.ui.activeTab === 'combos' ? 'active' : ''}" data-goto-tab="combos">${this.t('tabCombos')}</button>
+            <button type="button" class="nav-tab ${this.ui.activeTab === 'macros' ? 'active' : ''}" data-goto-tab="macros">${this.t('tabMacros')}</button>
+            <button type="button" class="nav-tab ${this.ui.activeTab === 'test' ? 'active' : ''}" data-goto-tab="test">${this.t('tabTest')}</button>
+            <button type="button" class="nav-tab ${this.ui.activeTab === 'export' ? 'active' : ''}" data-goto-tab="export">${this.t('tabExport')}</button>
+          </div>
+          ${this.renderDeviceBar()}
+        </nav>
+
+        <main class="main-content">
+          ${this.renderDeviceDiffList()}
+          ${mainBody}
+        </main>
+        ${this.renderImportModal()}
+        ${this.renderConnectModal()}
+      </div>
+    `;
+
+    this.attachEventHandlers();
+    this.renderToastOnly();
+
+    if (!this.typingTest) this.typingTest = new TypingTest(this);
+    const ttHost = this.root.querySelector('[data-tt-host]');
+    if (ttHost) this.typingTest.mount(ttHost);
+    else this.typingTest.unmount();
+  }
+
+  attachEventHandlers() {
+    const q = (sel) => this.root.querySelector(sel);
+    const qAll = (sel) => this.root.querySelectorAll(sel);
+
+    // Header actions
+    q('[data-action="undo"]')?.addEventListener('click', () => this.undo());
+    q('[data-action="redo"]')?.addEventListener('click', () => this.redo());
+    q('[data-os-layout-select]')?.addEventListener('change', (e) => {
+      const next = e.target.value === 'us' ? 'us' : 'jis';
+      if ((this.config.meta?.osLayout || 'jis') === next) return;
+      this.commitChange((c) => {
+        c.meta.osLayout = next;
+        c.meta.osLayoutExplicit = true;
+      });
+    });
+    q('[data-lang-select]')?.addEventListener('change', (e) => {
+      this.ui.lang = e.target.value === 'en' ? 'en' : 'ja';
+      setLang(this.ui.lang);
+      try {
+        localStorage.setItem('zmk-studio-lang', this.ui.lang);
+      } catch {
+        // ignore storage failures
+      }
+      this.render();
+    });
+
+    qAll('[data-goto-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.activeTab = btn.dataset.gotoTab;
+        this.render();
+      });
+    });
+
+    // Layer actions
+    qAll('[data-layer-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.activeLayer = Number(btn.dataset.layerIdx);
+        this.render();
+      });
+    });
+
+    q('[data-action="add-layer"]')?.addEventListener('click', () => {
+      const idx = this.config.layers.length;
+      const colors = ['#7c6eff', '#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa'];
+      this.commitChange((c) => {
+        c.layers.push({
+          name: `LAYER_${idx}`,
+          short: `L${idx}`,
+          color: colors[idx % colors.length],
+          bindings: Array.from({ length: KEY_COUNT }, () => ({ type: 'trans' }))
+        });
+      });
+      this.ui.activeLayer = idx;
+      this.render();
+    });
+
+    q('[data-action="rename-layer"]')?.addEventListener('click', () => {
+      const cur = this.config.layers[this.ui.activeLayer];
+      const next = window.prompt(L('レイヤー名を入力', 'Layer name'), cur.name);
+      if (next && next.trim()) {
+        this.commitChange((c) => {
+          const l = c.layers[this.ui.activeLayer];
+          l.name = next.trim().toUpperCase();
+          l.short = l.name.slice(0, 6);
+        });
+      }
+    });
+
+    q('[data-action="dup-layer"]')?.addEventListener('click', () => {
+      const src = clone(this.config.layers[this.ui.activeLayer]);
+      src.name = `${src.name}_COPY`;
+      src.short = src.name.slice(0, 6);
+      this.commitChange((c) => {
+        c.layers.push(src);
+      });
+      this.ui.activeLayer = this.config.layers.length - 1;
+      this.render();
+    });
+
+    q('[data-action="del-layer"]')?.addEventListener('click', () => {
+      if (this.config.layers.length <= 1) return;
+      const idx = this.ui.activeLayer;
+      this.commitChange((c) => {
+        c.layers.splice(idx, 1);
+      });
+      this.ui.activeLayer = Math.max(0, idx - 1);
+      this.render();
+    });
+
+    // Layer LED live controls
+    qAll('[data-led-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.updateLayerLedMode(Number(btn.dataset.ledMode));
+      });
+    });
+    q('[data-led-blink-ms]')?.addEventListener('change', (e) => {
+      this.updateLayerLedBlinkMs(Number(e.target.value));
+    });
+    qAll('[data-led-layer-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const layerIdx = Number(btn.dataset.ledLayer);
+        const colorId = Number(btn.dataset.ledLayerColor);
+        this.updateLayerLedColor(layerIdx, colorId);
+      });
+    });
+    qAll('[data-led-pop-wrap]').forEach((wrap) => {
+      const idx = Number(wrap.dataset.ledPopWrap);
+      wrap.addEventListener('mouseenter', () => {
+        this.ui.ledPopLayer = idx;
+        qAll('[data-led-pop-wrap].open').forEach((w) => { if (w !== wrap) w.classList.remove('open'); });
+        wrap.classList.add('open');
+      });
+      wrap.addEventListener('mouseleave', () => {
+        if (this.ui.ledPopLayer === idx) this.ui.ledPopLayer = null;
+        wrap.classList.remove('open');
+      });
+    });
+    q('[data-action="led-reset"]')?.addEventListener('click', () => this.resetLayerLedOnDevice());
+
+    // Keyboard selection & ball placement
+    qAll('[data-select-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.selection = { kind: 'key', index: Number(btn.dataset.selectKey) };
+        this.render();
+      });
+    });
+
+    qAll('[data-select-ball]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.ui.selection = { kind: 'trackball', side: el.dataset.selectBall };
+        this.render();
+      });
+    });
+
+    q('[data-action="ball-placement"]')?.addEventListener('change', (e) => {
+      this.commitChange((c) => {
+        c.trackballs.placement = e.target.value;
+        c.trackballs.placementExplicit = true;
+      });
+    });
+
+    // Scoped Binding Editor & Picker (works for keymap 'key', combo 'combo', macro 'macro')
+    qAll('[data-set-behavior]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.applyBehaviorTypeForScope(scope, btn.dataset.setBehavior);
+      });
+    });
+
+    qAll('[data-toggle-wrap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.toggleModWrapperForScope(scope, btn.dataset.toggleWrap);
+      });
+    });
+
+    qAll('[data-binding-layer]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const scope = el.dataset.scope || 'key';
+        const cur = this.getBindingForScope(scope);
+        this.setBindingForScope(scope, { ...cur, layer: Number(e.target.value) });
+      });
+    });
+
+    qAll('[data-binding-mod]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const scope = el.dataset.scope || 'key';
+        const cur = this.getBindingForScope(scope);
+        this.setBindingForScope(scope, { ...cur, mod: e.target.value });
+      });
+    });
+
+    qAll('[data-binding-macro]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const scope = el.dataset.scope || 'key';
+        const val = e.target.value;
+        if (val.startsWith('rt_slot:')) {
+          const [, slotStr, ...nameParts] = val.split(':');
+          const slot = Number(slotStr) || 0;
+          this.setBindingForScope(scope, {
+            type: 'macro',
+            name: nameParts.join(':') || `rt_macro_${slot}`,
+            slot
+          });
+        } else {
+          this.setBindingForScope(scope, { type: 'macro', name: val });
+        }
+      });
+    });
+
+    qAll('[data-action="apply-raw-binding"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        const raw = q(`[data-raw-binding-input="${scope}"]`)?.value?.trim();
+        if (!raw) return;
+        this.setBindingForScope(scope, parseSingleBinding(raw));
+      });
+    });
+
+    // Picker categories (scoped)
+    qAll('[data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        if (scope === 'combo') {
+          this.ui.comboCategory = btn.dataset.cat;
+        } else if (scope === 'macro') {
+          this.ui.macroCategory = btn.dataset.cat;
+        } else {
+          this.ui.category = btn.dataset.cat;
+        }
+        this.render();
+      });
+    });
+
+    qAll('[data-pick-kp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.assignKeycodeForScope(scope, btn.dataset.pickKp);
+      });
+    });
+    qAll('[data-pick-mkp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.setBindingForScope(scope, { type: 'mkp', button: btn.dataset.pickMkp });
+      });
+    });
+    qAll('[data-pick-msc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.setBindingForScope(scope, { type: 'msc', direction: btn.dataset.pickMsc });
+      });
+    });
+    qAll('[data-pick-bt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.setBindingForScope(scope, { type: 'bt', action: btn.dataset.pickBt });
+      });
+    });
+    qAll('[data-pick-out]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        this.setBindingForScope(scope, { type: 'out', action: btn.dataset.pickOut });
+      });
+    });
+    qAll('[data-pick-layer-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        const [type, layer] = btn.dataset.pickLayerAction.split(':');
+        this.setBindingForScope(scope, { type, layer: Number(layer) });
+      });
+    });
+
+    // Section Save & Local File Sync handlers (Trackballs / Combos & Macros)
+    qAll('[data-action="open-local-keymap"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.openLocalKeymapFile(btn.dataset.preserveDevice === '1'));
+    });
+    qAll('[data-action="open-local-folder"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.openLocalConfigFolder(btn.dataset.preserveDevice === '1'));
+    });
+    qAll('[data-action="save-local-files"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.saveLocalConfigFiles(btn.dataset.sectionLabel || L('設定', 'settings')));
+    });
+    qAll('[data-action="revert-section"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.revertNonKeymapChanges(btn.dataset.section));
+    });
+
+    // Trackball handlers
+    qAll('[data-tb-toggle]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbToggle;
+        this.commitChange((c) => { c.trackballs[side].enabled = e.target.checked; });
+      });
+    });
+
+    qAll('[data-tb-prop]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, prop] = el.dataset.tbProp.split(':');
+        this.commitChange((c) => { c.trackballs[side][prop] = e.target.value; });
+      });
+    });
+
+    qAll('[data-tb-num]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, prop] = el.dataset.tbNum.split(':');
+        this.commitChange((c) => { c.trackballs[side][prop] = Math.max(1, Number(e.target.value) || 1); });
+      });
+    });
+
+    qAll('[data-tb-bool]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, prop] = el.dataset.tbBool.split(':');
+        this.commitChange((c) => { c.trackballs[side][prop] = e.target.checked; });
+      });
+    });
+
+    qAll('[data-tb-cpi]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbCpi;
+        this.commitChange((c) => { c.trackballs[side].cpi = Number(e.target.value); });
+      });
+    });
+
+    qAll('[data-tb-rot]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbRot;
+        this.commitChange((c) => { c.trackballs[side].rotationDegrees = Number(e.target.value) || 0; });
+      });
+    });
+
+    // Live Runtime Input Processor (cormoran_rip) handlers
+    q('[data-action="toggle-rip-setup"]')?.addEventListener('click', () => {
+      this.ui.ripSetupOpen = !this.ui.ripSetupOpen;
+      this.render();
+    });
+    qAll('[data-rip-setup-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.ripSetupTab = btn.dataset.ripSetupTab;
+        this.render();
+      });
+    });
+    q('[data-action="copy-rip-setup"]')?.addEventListener('click', () => {
+      const t = this.ui.ripSetupTab || 'west';
+      const code = t === 'west' ? generateRipWestYml() : t === 'conf' ? generateRipConf(this.config) : generateRipKeymapSnippet(this.config);
+      this.copyText(code);
+    });
+    q('[data-action="download-rip-setup"]')?.addEventListener('click', (e) => {
+      const t = this.ui.ripSetupTab || 'west';
+      const code = t === 'west' ? generateRipWestYml() : t === 'conf' ? generateRipConf(this.config) : generateRipKeymapSnippet(this.config);
+      const filename = e.currentTarget.dataset.filename || 'west.yml';
+      this.downloadFile(filename, code);
+    });
+
+    q('[data-action="rip-reload"]')?.addEventListener('click', () => this.loadRipFromDevice());
+    qAll('[data-rip-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => this.resetRipProcessor(Number(btn.dataset.ripReset)));
+    });
+    qAll('[data-rip-pct]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripPct);
+        const { mul, div } = percentToScale(e.target.value);
+        this.updateRipScale(id, mul, div);
+      });
+    });
+    qAll('[data-rip-rot]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripRot);
+        const value = Number(e.target.value) || 0;
+        this.updateRipField(id, { setRotation: { id, value, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: value });
+      });
+    });
+    qAll('[data-rip-mode]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const [idStr, mode] = el.dataset.ripMode.split(':');
+        const id = Number(idStr);
+        const enabled = mode === 'scroll';
+        const proc = (this.device.rip.processors || []).find((p) => p.id === id);
+        if (proc && Boolean(proc.xyToScrollEnabled) === enabled) return;
+        this.updateRipField(id, { setXyToScrollEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { xyToScrollEnabled: enabled });
+      });
+    });
+    qAll('[data-rip-swap]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripSwap);
+        const enabled = e.target.checked;
+        this.updateRipField(id, { setXySwapEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { xySwapEnabled: enabled });
+      });
+    });
+    qAll('[data-rip-invx]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripInvx);
+        const invert = e.target.checked;
+        this.updateRipField(id, { setXInvert: { id, invert, writeMode: RIP_WRITE_MODE.MEMORY } }, { xInvert: invert });
+      });
+    });
+    qAll('[data-rip-invy]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripInvy);
+        const invert = e.target.checked;
+        this.updateRipField(id, { setYInvert: { id, invert, writeMode: RIP_WRITE_MODE.MEMORY } }, { yInvert: invert });
+      });
+    });
+    qAll('[data-rip-snap]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripSnap);
+        const mode = Number(e.target.value) || 0;
+        this.updateRipField(id, { setAxisSnapMode: { id, mode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: mode });
+      });
+    });
+    qAll('[data-rip-inertia]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripInertia);
+        const enabled = e.target.checked;
+        this.updateRipField(id, { setInertiaEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: enabled });
+      });
+    });
+    qAll('[data-rip-aml-en]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripAmlEn);
+        const enabled = e.target.checked;
+        this.updateRipField(id, { setTempLayerEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: enabled });
+      });
+    });
+    qAll('[data-rip-aml-layer]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripAmlLayer);
+        const layer = Number(e.target.value) || 0;
+        this.updateRipField(id, { setTempLayerLayer: { id, layer, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerLayer: layer });
+      });
+    });
+    qAll('[data-rip-aml-deact]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripAmlDeact);
+        const deactivationDelayMs = Math.max(50, Number(e.target.value) || 500);
+        this.updateRipField(id, { setTempLayerDeactivationDelay: { id, deactivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerDeactivationDelayMs: deactivationDelayMs });
+      });
+    });
+
+    qAll('[data-tb-default-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, mode] = btn.dataset.tbDefaultMode.split(':');
+        this.commitChange((c) => { c.trackballs[side].defaultMode = mode; });
+      });
+    });
+
+    qAll('[data-tb-layer-mode]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbLayerMode;
+        const mode = e.target.value;
+        const layerIdx = this.ui.activeLayer;
+        this.setTrackballLayerOverride(side, layerIdx, mode);
+      });
+    });
+
+    qAll('[data-tb-layer-mul]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbLayerMul;
+        const layerIdx = this.ui.activeLayer;
+        this.commitChange((c) => {
+          const ov = c.trackballs[side].layerOverrides[layerIdx];
+          if (ov) ov.scaleMul = Math.max(0, Number(e.target.value) || 0);
+        });
+      });
+    });
+
+    qAll('[data-tb-layer-div]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbLayerDiv;
+        const layerIdx = this.ui.activeLayer;
+        this.commitChange((c) => {
+          const ov = c.trackballs[side].layerOverrides[layerIdx];
+          if (ov) ov.scaleDiv = Math.max(1, Number(e.target.value) || 1);
+        });
+      });
+    });
+
+    qAll('[data-tb-automouse-toggle]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbAutomouseToggle;
+        this.commitChange((c) => { c.trackballs[side].autoMouse.enabled = e.target.checked; });
+      });
+    });
+    qAll('[data-tb-automouse-layer]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbAutomouseLayer;
+        this.commitChange((c) => { c.trackballs[side].autoMouse.layer = Number(e.target.value); });
+      });
+    });
+    qAll('[data-tb-automouse-timeout]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const side = el.dataset.tbAutomouseTimeout;
+        this.commitChange((c) => { c.trackballs[side].autoMouse.timeoutMs = Math.max(100, Number(e.target.value) || 800); });
+      });
+    });
+
+    qAll('[data-toggle-excluded]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, posStr] = btn.dataset.toggleExcluded.split(':');
+        const pos = Number(posStr);
+        this.commitChange((c) => {
+          const arr = c.trackballs[side].autoMouse.excludedPositions || [];
+          const idx = arr.indexOf(pos);
+          if (idx === -1) arr.push(pos);
+          else arr.splice(idx, 1);
+          c.trackballs[side].autoMouse.excludedPositions = arr;
+        });
+      });
+    });
+
+    q('[data-smooth-scroll]')?.addEventListener('change', (e) => {
+      this.commitChange((c) => { c.trackballs.smoothScrolling = e.target.checked; });
+    });
+
+    qAll('[data-matrix-mode]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, idxStr] = el.dataset.matrixMode.split(':');
+        this.setTrackballLayerOverride(side, Number(idxStr), e.target.value);
+      });
+    });
+    qAll('[data-matrix-mul]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, idxStr] = el.dataset.matrixMul.split(':');
+        this.commitChange((c) => {
+          const ov = c.trackballs[side].layerOverrides[Number(idxStr)];
+          if (ov) ov.scaleMul = Math.max(0, Number(e.target.value) || 0);
+        });
+      });
+    });
+    qAll('[data-matrix-div]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const [side, idxStr] = el.dataset.matrixDiv.split(':');
+        this.commitChange((c) => {
+          const ov = c.trackballs[side].layerOverrides[Number(idxStr)];
+          if (ov) ov.scaleDiv = Math.max(1, Number(e.target.value) || 1);
+        });
+      });
+    });
+
+    q('[data-sim-layer]')?.addEventListener('change', (e) => {
+      this.ui.activeLayer = Number(e.target.value);
+      this.render();
+    });
+
+    // Combos & Macros
+    qAll('[data-select-combo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.editingComboId = btn.dataset.selectCombo;
+        this.render();
+      });
+    });
+    q('[data-action="add-combo"]')?.addEventListener('click', () => {
+      const id = `combo_${Date.now()}`;
+      this.commitChange((c) => {
+        c.combos.push({
+          id,
+          name: `combo_${c.combos.length + 1}`,
+          positions: [0, 1],
+          binding: { type: 'kp', key: 'ESC' },
+          timeoutMs: 50,
+          layers: []
+        });
+      });
+      this.ui.editingComboId = id;
+      this.render();
+    });
+    q('[data-action="del-combo"]')?.addEventListener('click', () => {
+      const id = this.ui.editingComboId;
+      this.commitChange((c) => {
+        c.combos = c.combos.filter((x) => x.id !== id);
+      });
+      this.ui.editingComboId = this.config.combos?.[0]?.id || null;
+      this.render();
+    });
+    qAll('[data-combo-pos]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pos = Number(btn.dataset.comboPos);
+        this.commitChange((c) => {
+          const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
+          if (!combo) return;
+          const idx = combo.positions.indexOf(pos);
+          if (idx === -1) combo.positions.push(pos);
+          else if (combo.positions.length > 2) combo.positions.splice(idx, 1);
+          combo.positions.sort((a, b) => a - b);
+        });
+      });
+    });
+    qAll('[data-combo-prop]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const prop = el.dataset.comboProp;
+        this.commitChange((c) => {
+          const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
+          if (!combo) return;
+          if (prop === 'timeoutMs' || prop === 'requirePriorIdleMs') {
+            combo[prop] = Number(e.target.value);
+          } else {
+            combo[prop] = e.target.value;
+          }
+        });
+      });
+    });
+    q('[data-combo-enabled]')?.addEventListener('change', (e) => {
+      const enabled = e.target.checked;
+      this.commitChange((c) => {
+        const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
+        if (combo) combo.enabled = enabled;
+      });
+      const activeCombo = this.getActiveCombo();
+      if (this.device.connected && this.device.rtCombos.supported && activeCombo?.rtIndex !== undefined) {
+        this.saveRtComboToDevice(activeCombo);
+      }
+    });
+    q('[data-combo-slow-release]')?.addEventListener('change', (e) => {
+      const slow = e.target.checked;
+      this.commitChange((c) => {
+        const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
+        if (combo) combo.slowRelease = slow;
+      });
+    });
+    qAll('[data-action="rt-save-combo"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const activeCombo = this.getActiveCombo();
+        if (activeCombo) this.saveRtComboToDevice(activeCombo);
+      });
+    });
+    q('[data-action="rt-reset-combo"]')?.addEventListener('click', () => {
+      const activeCombo = this.getActiveCombo();
+      if (activeCombo) this.resetRtComboOnDevice(activeCombo);
+    });
+    qAll('[data-action="import-pyuron-repo"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.importFromPyuronRepo());
+    });
+    qAll('[data-action="sync-combos-repo"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.syncCombosToPyuronRepo());
+    });
+    qAll('[data-combo-layer-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lIdx = Number(btn.dataset.comboLayerToggle);
+        this.commitChange((c) => {
+          const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
+          if (!combo) return;
+          if (!Array.isArray(combo.layers)) combo.layers = [];
+          const i = combo.layers.indexOf(lIdx);
+          if (i === -1) combo.layers.push(lIdx);
+          else combo.layers.splice(i, 1);
+          combo.layers.sort((a, b) => a - b);
+        });
+      });
+    });
+
+    qAll('[data-select-ht-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.device.rtHoldTap.activeSlot = Number(btn.dataset.selectHtSlot) || 0;
+        this.render();
+      });
+    });
+    q('[data-action="rt-reset-holdtap"]')?.addEventListener('click', () => {
+      this.resetRtHoldTapOnDevice(this.device.rtHoldTap.activeSlot);
+    });
+
+    qAll('[data-beh-prop]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const prop = el.dataset.behProp;
+        const val = prop === 'flavor' ? e.target.value : Number(e.target.value);
+        if (this.device.connected && this.device.rtHoldTap.supported && this.device.rtHoldTap.slots.length > 0) {
+          const target = this.device.rtHoldTap.slots.find((s) => s.slot === this.device.rtHoldTap.activeSlot) || this.device.rtHoldTap.slots[0];
+          if (target) {
+            if (prop === 'flavor') target.flavor = flavorNameToIndex(val);
+            else target[prop] = val;
+            this.scheduleHoldTapAutoSave(target.slot);
+          }
+        }
+        this.commitChange((c) => {
+          c.behaviorSettings[prop] = val;
+        });
+      });
+    });
+
+    // Macros
+    q('[data-action="rt-save-macro"]')?.addEventListener('click', () => {
+      const activeMacro = this.getActiveMacro();
+      if (activeMacro) this.saveRtMacroToDevice(activeMacro);
+    });
+    q('[data-action="clear-macro-steps"]')?.addEventListener('click', () => {
+      this.commitChange((c) => {
+        const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+        if (m) m.steps = [];
+      });
+      this.ui.editingMacroStepIdx = null;
+      this.render();
+    });
+    qAll('[data-select-macro]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.editingMacroId = btn.dataset.selectMacro;
+        this.ui.editingMacroStepIdx = null;
+        this.render();
+      });
+    });
+    q('[data-action="add-macro"]')?.addEventListener('click', () => {
+      const id = `macro_${Date.now()}`;
+      this.commitChange((c) => {
+        c.macros.push({ id, name: `macro_${c.macros.length + 1}`, steps: [{ action: 'tap', key: 'SPACE' }] });
+      });
+      this.ui.editingMacroId = id;
+      this.ui.editingMacroStepIdx = 0;
+      this.render();
+    });
+    q('[data-action="del-macro"]')?.addEventListener('click', () => {
+      const id = this.ui.editingMacroId;
+      this.commitChange((c) => { c.macros = c.macros.filter((m) => m.id !== id); });
+      this.ui.editingMacroId = this.config.macros?.[0]?.id || null;
+      this.ui.editingMacroStepIdx = null;
+      this.render();
+    });
+    q('[data-macro-name]')?.addEventListener('change', (e) => {
+      this.commitChange((c) => {
+        const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+        if (m) m.name = e.target.value.trim().replace(/[^a-zA-Z0-9_]/g, '_') || 'macro_0';
+      });
+    });
+    q('[data-action="add-macro-step"]')?.addEventListener('click', () => {
+      let nextIdx = 0;
+      this.commitChange((c) => {
+        const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+        if (m) {
+          m.steps.push({ action: 'tap', key: 'SPACE' });
+          nextIdx = m.steps.length - 1;
+        }
+      });
+      this.ui.editingMacroStepIdx = nextIdx;
+      this.render();
+    });
+    qAll('[data-select-macro-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.selectMacroStep);
+        this.ui.editingMacroStepIdx = this.ui.editingMacroStepIdx === idx ? null : idx;
+        this.render();
+      });
+    });
+    q('[data-action="close-macro-picker"]')?.addEventListener('click', () => {
+      this.ui.editingMacroStepIdx = null;
+      this.render();
+    });
+    qAll('[data-macro-step-action]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const idx = Number(el.dataset.macroStepAction);
+        this.commitChange((c) => {
+          const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+          if (m) m.steps[idx] = e.target.value === 'wait' ? { action: 'wait', ms: 20 } : { action: e.target.value, key: 'SPACE' };
+        });
+        if (e.target.value === 'wait' && this.ui.editingMacroStepIdx === idx) {
+          this.ui.editingMacroStepIdx = null;
+          this.render();
+        }
+      });
+    });
+    qAll('[data-macro-step-ms]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const idx = Number(el.dataset.macroStepMs);
+        this.commitChange((c) => {
+          const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+          if (m) m.steps[idx].ms = Number(e.target.value) || 20;
+        });
+      });
+    });
+    qAll('[data-macro-del-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.macroDelStep);
+        this.commitChange((c) => {
+          const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+          if (m) m.steps.splice(idx, 1);
+        });
+        if (this.ui.editingMacroStepIdx === idx) this.ui.editingMacroStepIdx = null;
+        this.render();
+      });
+    });
+
+    // Export
+    qAll('[data-export-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.exportView = btn.dataset.exportView;
+        this.render();
+      });
+    });
+    q('[data-include-tb]')?.addEventListener('change', (e) => {
+      this.ui.includeTrackballsInKeymap = e.target.checked;
+      this.render();
+    });
+    q('[data-action="copy-code"]')?.addEventListener('click', () => {
+      const code = this.ui.exportView === 'keymap'
+        ? generateZmkKeymap(this.config, { includeTrackballs: this.ui.includeTrackballsInKeymap })
+        : generateZmkConf(this.config);
+      this.copyText(code);
+    });
+    q('[data-action="download-active"]')?.addEventListener('click', () => {
+      const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+      if (this.ui.exportView === 'keymap') {
+        this.downloadFile(`${kbName}.keymap`, generateZmkKeymap(this.config, { includeTrackballs: this.ui.includeTrackballsInKeymap }));
+      } else {
+        this.downloadFile(`${kbName}.conf`, generateZmkConf(this.config));
+      }
+    });
+    q('[data-action="download-json"]')?.addEventListener('click', () => {
+      const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+      this.downloadFile(`${kbName}.json`, JSON.stringify(this.config, null, 2));
+    });
+
+    // Device connection & save handlers
+    qAll('[data-action="open-connect"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.device.connectModalOpen = true;
+        this.device.connectError = '';
+        this.render();
+        this.probeLocalBleBridge();
+      });
+    });
+    q('[data-action="close-connect"]')?.addEventListener('click', () => {
+      this.device.connectModalOpen = false;
+      this.render();
+    });
+    q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice('serial'));
+    q('[data-action="open-local-ble"]')?.addEventListener('click', () => this.scanLocalBleDevices());
+    q('[data-action="rescan-local-ble"]')?.addEventListener('click', () => this.scanLocalBleDevices());
+    qAll('[data-connect-local-ble]').forEach((btn) => {
+      btn.addEventListener('click', () => this.connectDevice('local-ble', { deviceId: btn.dataset.connectLocalBle }));
+    });
+    q('[data-action="connect-ble"]')?.addEventListener('click', () => this.connectDevice('ble'));
+    q('[data-action="connect-ble-all"]')?.addEventListener('click', () => this.connectDevice('ble', { acceptAll: true }));
+    q('[data-action="disconnect-device"]')?.addEventListener('click', () => this.disconnectDevice());
+    q('[data-action="reload-device"]')?.addEventListener('click', () => this.loadFromDevice());
+    q('[data-action="save-device"]')?.addEventListener('click', () => this.saveToDevice());
+    q('[data-action="discard-device"]')?.addEventListener('click', () => this.discardDeviceChanges());
+    q('[data-action="toggle-diff-list"]')?.addEventListener('click', () => {
+      this.device.showDiffList = !this.device.showDiffList;
+      this.render();
+    });
+    q('[data-action="check-unlock"]')?.addEventListener('click', async () => {
+      if (!this.device.client) return;
+      try {
+        this.device.lockState = await this.device.client.getLockState();
+        if (this.device.lockState === LOCK_STATE.UNLOCKED) {
+          await this.loadFromDevice();
+        } else {
+          this.showToast(L('まだロックされています。キーボードの &studio_unlock を押してください', 'Still locked. Press &studio_unlock on the keyboard.'));
+          this.render();
+        }
+      } catch (err) {
+        this.showToast(err?.message || L('確認に失敗しました', 'Check failed'));
+      }
+    });
+
+    // Import Modal
+    q('[data-action="open-import"]')?.addEventListener('click', () => {
+      this.ui.importModalOpen = true;
+      this.ui.importError = '';
+      this.render();
+    });
+    qAll('[data-action="close-import"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.importModalOpen = false;
+        this.render();
+      });
+    });
+    q('[data-modal-backdrop]')?.addEventListener('click', (e) => {
+      if (e.target.hasAttribute('data-modal-backdrop')) {
+        this.ui.importModalOpen = false;
+        this.device.connectModalOpen = false;
+        this.render();
+      }
+    });
+    q('[data-import-file]')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      this.ui.importText = await file.text();
+      this.render();
+    });
+    q('[data-import-textarea]')?.addEventListener('input', (e) => {
+      this.ui.importText = e.target.value;
+    });
+    q('[data-action="run-import"]')?.addEventListener('click', () => {
+      const text = (this.ui.importText || '').trim();
+      if (!text) {
+        this.ui.importError = L('インポートする内容を入力または選択してください。', 'Enter or choose something to import.');
+        this.render();
+        return;
+      }
+      try {
+        if (text.startsWith('{')) {
+          const parsed = JSON.parse(text);
+          if (!Array.isArray(parsed.layers) || !parsed.trackballs) {
+            throw new Error(L('無効なJSONプロジェクト形式です。', 'Invalid JSON project format.'));
+          }
+          this.commitChange(() => { this.config = parsed; });
+          this.savedBaseline = clone(this.config);
+          this.sources.dts = 'file';
+          this.sources.dtsLabel = L('インポート (.json)', 'Import (.json)');
+          this.ui.importModalOpen = false;
+          this.ui.activeLayer = 0;
+          this.showToast(L('JSONプロジェクトを読み込みました', 'JSON project loaded'));
+        } else {
+          this.applyParsedKeymapFromFile(text, '', L('インポート (.keymap)', 'Import (.keymap)'), false);
+          this.ui.importModalOpen = false;
+        }
+      } catch (err) {
+        this.ui.importError = err.message || L('パースに失敗しました。', 'Failed to parse.');
+        this.render();
+      }
+    });
+  }
+
+  setTrackballLayerOverride(side, layerIdx, mode) {
+    this.commitChange((c) => {
+      const ball = c.trackballs[side];
+      if (!ball.layerOverrides) ball.layerOverrides = {};
+      if (mode === 'inherit') {
+        delete ball.layerOverrides[layerIdx];
+      } else {
+        ball.layerOverrides[layerIdx] = {
+          mode,
+          scaleMul: defaultMulForMode(ball, mode),
+          scaleDiv: defaultDivForMode(ball, mode)
+        };
+      }
+    });
+  }
+}
+
+if (typeof document !== 'undefined') {
+  const root = document.getElementById('app');
+  if (root) {
+    new StudioApp(root);
+  }
+}
