@@ -819,7 +819,7 @@ export class StudioApp {
       this.device.connected = false;
       this.device.client = null;
       if (err?.name === 'NotFoundError') {
-        this.device.connectError = L('デバイスが選択されませんでした（Windows版Chromeでは標準Web Bluetoothにペアリング済みキーボードが表示されない場合があります。start.bat経由のWindows Bluetooth接続をご利用ください）。', 'No device was selected. (On Windows, Chrome\'s standard Web Bluetooth may not list paired keyboards. Use the Windows Bluetooth connection via start.bat.)');
+        this.device.connectError = L('デバイスが選択されませんでした。Windowsに接続中のキーボードは電波を出さないため、一覧に出ません。次のどれかを試してください：① キーボードで空いているBluetoothプロファイルに切り替える（&bt BT_SEL）か、Windowsの設定でキーボードを「デバイスの削除」してから、もう一度接続する ② USBケーブルでつなぎ「USB接続」を使う ③ start.batで起動してWindows Bluetooth接続を使う。一度この方法で接続できれば、次回からは一覧に出なくても自動で再接続を試みます。', 'No device was selected. A keyboard that is connected to Windows stops advertising, so it is not listed. Try one of these: (1) switch the keyboard to a free Bluetooth profile (&bt BT_SEL), or remove the keyboard in Windows Bluetooth settings, then connect again; (2) connect with a USB cable and use the USB connection; (3) start the tool with start.bat and use the Windows Bluetooth connection. Once connected this way, the tool will try to reconnect automatically next time even if the keyboard is not listed.');
       } else {
         this.device.connectError = err?.message || String(err);
       }

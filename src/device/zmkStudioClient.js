@@ -73,6 +73,16 @@ export function checkTransportSupport() {
   return { isSecure, hasSerial, hasBle };
 }
 
+let skipPermittedBleOnce = false;
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 export async function checkLocalBleBridge() {
   if (typeof window === 'undefined' || !window.location || window.location.protocol === 'file:') {
     return { available: false, platform: '' };
@@ -338,7 +348,28 @@ export class ZmkStudioClient {
           optionalServices: [ZMK_STUDIO_SERVICE_UUID]
         };
 
-    const dev = await navigator.bluetooth.requestDevice(requestOpts);
+    // A keyboard that is already connected to Windows stops advertising, so it
+    // does not show up in Chrome's picker. Devices this site was allowed to use
+    // before can still be reached through getDevices(), so try those first.
+    // The picker needs a fresh click, so if reconnecting takes time and fails,
+    // the next click goes straight to the picker.
+    let dev = null;
+    if (!options.acceptAll && !skipPermittedBleOnce) {
+      const found = await this._findPermittedBleDevice();
+      if (found.device) {
+        dev = found.device;
+      } else if (found.tried) {
+        skipPermittedBleOnce = true;
+        throw new ZmkRpcError(
+          L('前回接続したキーボードに再接続できませんでした。キーボードの電源とBluetoothプロファイルを確認して、もう一度「Bluetooth接続」を押すとデバイス一覧が開きます。', 'Could not reconnect to the keyboard used last time. Check that it is on and on the right Bluetooth profile, then press Bluetooth again to open the device list.'),
+          'RECONNECT_FAILED'
+        );
+      }
+    }
+    skipPermittedBleOnce = false;
+    if (!dev) {
+      dev = await navigator.bluetooth.requestDevice(requestOpts);
+    }
 
     if (!dev.gatt) {
       throw new ZmkRpcError(L('GATT サーバーが利用できません。', 'The GATT server is not available.'), 'NO_GATT');
@@ -398,6 +429,25 @@ export class ZmkStudioClient {
     };
 
     return this.label;
+  }
+
+  async _findPermittedBleDevice() {
+    if (typeof navigator.bluetooth.getDevices !== 'function') return { device: null, tried: false };
+    let devices = [];
+    try { devices = await navigator.bluetooth.getDevices(); } catch { return { device: null, tried: false }; }
+    let tried = false;
+    for (const d of devices) {
+      if (!d?.gatt) continue;
+      tried = true;
+      try {
+        await withTimeout(d.gatt.connect(), 8000);
+        await withTimeout(d.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID), 5000);
+        return { device: d, tried };
+      } catch {
+        try { if (d.gatt.connected) d.gatt.disconnect(); } catch {}
+      }
+    }
+    return { device: null, tried };
   }
 
   async disconnect() {
