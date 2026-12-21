@@ -1733,7 +1733,7 @@ export class StudioApp {
     `;
   }
 
-  renderBindingControls(binding, scope) {
+  renderBindingControls(binding, scope, { includeRawEdit = true } = {}) {
     const behaviors = [
       { id: 'kp', label: L('&kp 通常キー', '&kp Key press') },
       { id: 'lt', label: L('&lt レイヤー長押し', '&lt Layer-tap') },
@@ -1829,13 +1829,15 @@ export class StudioApp {
 
       ${extraControls}
 
-      <div class="field">
-        <label class="field-label">${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}</label>
-        <div class="row-gap">
-          <input type="text" class="text-input" style="flex:1; font-family:var(--font-mono);" data-raw-binding-input="${scope}" value="${escapeHtml(formatBindingZmk(binding))}" />
-          <button type="button" class="btn btn-sm" data-action="apply-raw-binding" data-scope="${scope}">${L('適用', 'Apply')}</button>
+      ${includeRawEdit ? `
+        <div class="field">
+          <label class="field-label">${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}</label>
+          <div class="row-gap">
+            <input type="text" class="text-input" style="flex:1; font-family:var(--font-mono);" data-raw-binding-input="${scope}" value="${escapeHtml(formatBindingZmk(binding))}" />
+            <button type="button" class="btn btn-sm" data-action="apply-raw-binding" data-scope="${scope}">${L('適用', 'Apply')}</button>
+          </div>
         </div>
-      </div>
+      ` : ''}
     `;
   }
 
@@ -1891,16 +1893,24 @@ export class StudioApp {
     return `
       <div class="editor-grid">
         <div class="panel">
-          <div class="panel-title">
+          <div class="panel-title panel-title-key">
             <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.label})</span>
-            <span class="pill" style="font-family:var(--font-mono)">${escapeHtml(formatBindingZmk(binding))}</span>
+            <div class="raw-binding-pill">
+              <input type="text"
+                     class="raw-binding-pill-input"
+                     data-raw-binding-input="key"
+                     value="${escapeHtml(formatBindingZmk(binding))}"
+                     title="${L('ZMK直接編集 (Raw Devicetree) — 編集してEnterまたは「適用」で反映', 'Edit ZMK directly (raw devicetree) — press Enter or Apply')}"
+                     aria-label="${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}" />
+              <button type="button" class="btn btn-sm raw-binding-pill-btn" data-action="apply-raw-binding" data-scope="key">${L('適用', 'Apply')}</button>
+            </div>
           </div>
           ${isDirty && snapBinding ? `
             <div class="info-banner" style="padding:6px 10px; margin-bottom:10px; font-size:11px;">
               ${L('実機保存値:', 'Saved on keyboard:')} <code>${escapeHtml(formatBindingZmk(snapBinding))}</code> ${L('→ 変更後:', '→ New:')} <code>${escapeHtml(formatBindingZmk(binding))}</code>
             </div>
           ` : ''}
-          ${this.renderBindingControls(binding, 'key')}
+          ${this.renderBindingControls(binding, 'key', { includeRawEdit: false })}
         </div>
 
         <div class="panel">
@@ -3160,12 +3170,24 @@ export class StudioApp {
       });
     });
 
+    const applyRawBinding = (scope) => {
+      const raw = q(`[data-raw-binding-input="${scope}"]`)?.value?.trim();
+      if (!raw) return;
+      this.setBindingForScope(scope, parseSingleBinding(raw));
+    };
+
     qAll('[data-action="apply-raw-binding"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const scope = btn.dataset.scope || 'key';
-        const raw = q(`[data-raw-binding-input="${scope}"]`)?.value?.trim();
-        if (!raw) return;
-        this.setBindingForScope(scope, parseSingleBinding(raw));
+        applyRawBinding(btn.dataset.scope || 'key');
+      });
+    });
+
+    qAll('[data-raw-binding-input]').forEach((input) => {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyRawBinding(input.dataset.rawBindingInput || 'key');
+        }
       });
     });
 
