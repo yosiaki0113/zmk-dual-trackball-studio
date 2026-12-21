@@ -57,12 +57,10 @@ import {
 } from '../keymap/hidUsage.js';
 import {
   ZmkStudioClient,
-  checkLocalBleBridge,
   checkLocalFirmwareRepo,
   checkTransportSupport,
   computeKeymapDiff,
   convertDeviceKeymapToLayers,
-  listLocalBleDevices,
   loadLocalFirmwareRepo,
   syncAndSaveChangesToDevice,
   writeLocalFirmwareComboPositions
@@ -303,11 +301,6 @@ export class StudioApp {
       unsavedOnDevice: false,
       connectModalOpen: false,
       connectError: '',
-      localBleAvailable: false,
-      localBleChecked: false,
-      localBleOpen: false,
-      localBleScanning: false,
-      localBleDevices: [],
       showDiffList: false,
       battery: null,
       batteryError: '',
@@ -709,30 +702,7 @@ export class StudioApp {
     }
   }
 
-  async probeLocalBleBridge() {
-    const status = await checkLocalBleBridge();
-    this.device.localBleAvailable = Boolean(status.available);
-    this.device.localBleChecked = true;
-    this.render();
-  }
-
-  async scanLocalBleDevices() {
-    if (this.device.localBleScanning) return;
-    this.device.localBleOpen = true;
-    this.device.localBleScanning = true;
-    this.device.connectError = '';
-    this.render();
-    try {
-      this.device.localBleDevices = await listLocalBleDevices();
-    } catch (err) {
-      this.device.connectError = err?.message || L('Bluetoothデバイス一覧の取得に失敗しました。', 'Failed to get the Bluetooth device list.');
-    } finally {
-      this.device.localBleScanning = false;
-      this.render();
-    }
-  }
-
-  async connectDevice(transportMode, options = {}) {
+  async connectDevice() {
     if (this.device.connecting) return;
     this.device.connecting = true;
     this.device.connectError = '';
@@ -788,24 +758,15 @@ export class StudioApp {
     });
 
     try {
-      let label;
-      if (transportMode === 'local-ble') {
-        label = await client.connectLocalBle(options.deviceId);
-      } else if (transportMode === 'ble') {
-        label = await client.connectBle({ acceptAll: Boolean(options.acceptAll) });
-      } else {
-        label = await client.connectSerial();
-      }
+      const label = await client.connectSerial();
 
       this.device.client = client;
       this.device.connected = true;
-      // The Windows bridge may already have sent levels while connecting.
       this.device.battery = client.battery;
       this.device.batteryError = '';
-      this.device.transportType = transportMode === 'local-ble' ? 'ble' : transportMode;
+      this.device.transportType = 'serial';
       this.device.name = label;
       this.device.connectModalOpen = false;
-      this.device.localBleOpen = false;
 
       const info = await client.getDeviceInfo();
       this.device.name = info.name || label;
@@ -824,7 +785,7 @@ export class StudioApp {
       this.device.connected = false;
       this.device.client = null;
       if (err?.name === 'NotFoundError') {
-        this.device.connectError = L('デバイスが選択されませんでした。Windowsに接続中のキーボードは電波を出さないため、一覧に出ません。次のどれかを試してください：① キーボードで空いているBluetoothプロファイルに切り替える（&bt BT_SEL）か、Windowsの設定でキーボードを「デバイスの削除」してから、もう一度接続する ② USBケーブルでつなぎ「USB接続」を使う ③ start.batで起動してWindows Bluetooth接続を使う。一度この方法で接続できれば、次回からは一覧に出なくても自動で再接続を試みます。', 'No device was selected. A keyboard that is connected to Windows stops advertising, so it is not listed. Try one of these: (1) switch the keyboard to a free Bluetooth profile (&bt BT_SEL), or remove the keyboard in Windows Bluetooth settings, then connect again; (2) connect with a USB cable and use the USB connection; (3) start the tool with start.bat and use the Windows Bluetooth connection. Once connected this way, the tool will try to reconnect automatically next time even if the keyboard is not listed.');
+        this.device.connectError = L('デバイスが選択されませんでした。USBケーブルでキーボードをPCに接続して、もう一度お試しください。', 'No device was selected. Connect the keyboard to your PC with a USB cable and try again.');
       } else {
         this.device.connectError = err?.message || String(err);
       }
@@ -2315,7 +2276,7 @@ export class StudioApp {
             <p class="muted" style="margin:8px 0 0;">
               ${this.device.connected
                 ? L(`接続中のキーボード (${escapeHtml(this.device.name)}) から <code>cormoran_rip</code> が検出されませんでした。「🔄 再検出」を押すか、対応ファームウェアを書き込んでください。`, `<code>cormoran_rip</code> was not detected on the connected keyboard (${escapeHtml(this.device.name)}). Press "🔄 Detect again" or flash firmware that supports it.`)
-                : L(`キーボードを USB または Bluetooth で接続すると、実機のトラックボール設定（速度倍率・回転・スクロール化・軸反転・軸スナップ・慣性・オートマウスレイヤー）を読み込んでリアルタイム変更・Flash保存できます。`, `Connect the keyboard over USB or Bluetooth to load its trackball settings (speed, rotation, scroll mode, axis invert, axis snap, inertia, auto mouse layer), change them live and save them to flash.`)}
+                : L(`キーボードを USB で接続すると、実機のトラックボール設定（速度倍率・回転・スクロール化・軸反転・軸スナップ・慣性・オートマウスレイヤー）を読み込んでリアルタイム変更・Flash保存できます。`, `Connect the keyboard over USB to load its trackball settings (speed, rotation, scroll mode, axis invert, axis snap, inertia, auto mouse layer), change them live and save them to flash.`)}
             </p>
           </div>
           <div class="row-gap">
@@ -2338,7 +2299,7 @@ export class StudioApp {
         <p class="muted">
           ${this.device.connected
             ? L(`接続中のキーボード (${escapeHtml(this.device.name)}) から <code>${module}</code> が検出されませんでした。「🔄 再検出」を押すか、対応ファームウェアを書き込んでください。`, `<code>${module}</code> was not detected on the connected keyboard (${escapeHtml(this.device.name)}). Press "🔄 Detect again" or flash firmware that supports it.`)
-            : L(`キーボードを USB または Bluetooth で接続すると、実機の${what}を読み込んでリアルタイムに編集・保存できます。`, `Connect the keyboard over USB or Bluetooth to load its ${what} and edit them live.`)}
+            : L(`キーボードを USB で接続すると、実機の${what}を読み込んでリアルタイムに編集・保存できます。`, `Connect the keyboard over USB to load its ${what} and edit them live.`)}
         </p>
         ${!this.device.connected
           ? `<button type="button" class="btn btn-primary" data-action="open-connect">${L('🔌 キーボードに接続', '🔌 Connect keyboard')}</button>`
@@ -2650,7 +2611,7 @@ export class StudioApp {
     const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
     const hasNonKeymapChanges = secDiff.totalNonKeymapChanges > 0;
     const barClass = !isUnlocked ? 'locked' : (hasKeymapChanges || hasNonKeymapChanges) ? 'dirty' : 'synced';
-    const transportBadge = this.device.transportType === 'ble' ? 'BLE' : 'USB';
+    const transportBadge = 'USB';
 
     return `
       <div class="device-bar device-bar-inline ${barClass}">
@@ -2712,17 +2673,11 @@ export class StudioApp {
     `;
   }
 
-  // Battery levels of both halves, over Bluetooth (Battery Service) or any
-  // transport when the firmware has the "pyuron_batt" RPC. Pyuron's right half
-  // is the split central (its own level); peripheral 0 is the left half.
+  // Battery levels of both halves via the firmware's "pyuron_batt" Studio RPC.
+  // Pyuron's right half is the split central (its own level); peripheral 0 is the left half.
   renderBatteryPill() {
     const b = this.device.battery;
-    if (!b) {
-      if (this.device.transportType === 'ble' && this.device.batteryError === 'permission') {
-        return `<span class="pill battery-pill battery-unknown" title="${L('このページには電池残量を読む許可がまだありません。ブラウザのサイト設定でこのキーボードのBluetooth許可を一度削除し、Bluetooth接続をやり直すと読めるようになります。', 'This page is not yet allowed to read the battery level. Remove this keyboard from the site\'s Bluetooth permissions in the browser settings, then connect over Bluetooth again.')}">🔋 —</span>`;
-      }
-      return '';
-    }
+    if (!b) return '';
     const parts = [];
     const sideName = (i) => (i === 0 ? L('左', 'L') : `P${i + 1}`);
     (b.peripherals || []).forEach((lvl, i) => parts.push({ name: sideName(i), level: lvl }));
@@ -2754,15 +2709,8 @@ export class StudioApp {
 
   renderConnectModal() {
     if (!this.device.connectModalOpen) return '';
-    const { isSecure, hasSerial, hasBle } = checkTransportSupport();
+    const { isSecure, hasSerial } = checkTransportSupport();
     const busy = this.device.connecting;
-    const hasLocalBle = this.device.localBleAvailable;
-    // The hosted web version (GitHub Pages) offers USB only; Bluetooth stays in
-    // the local version started with start.bat.
-    const host = typeof location !== 'undefined' ? location.hostname : '';
-    const bleAllowed = hasLocalBle || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-    const canBle = hasLocalBle || (hasBle && isSecure);
-    const bleDevices = this.device.localBleDevices || [];
 
     return `
       <div class="modal-backdrop" data-modal-backdrop>
@@ -2772,88 +2720,22 @@ export class StudioApp {
             <button type="button" class="btn btn-sm" data-action="close-connect">✕</button>
           </div>
           <p class="muted">
-            ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードに接続し、現在のキーマップ・レイヤーを読み込んで、変更した箇所を実機Flashメモリへ保存します。', 'Connects to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> enabled, loads its current keymap and layers, and saves your changes to its flash memory.')}
+            ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードにUSB接続し、現在のキーマップ・レイヤーを読み込んで、変更した箇所を実機Flashメモリへ保存します。', 'Connects to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> enabled over USB, loads its current keymap and layers, and saves your changes to its flash memory.')}
           </p>
           ${!isSecure ? `
             <div class="info-banner warn">
               ${L('⚠ 現在', '⚠ This page is open via')} <code>file://</code> ${L('等で開いているため一部ブラウザAPIが制限される場合があります。', 'or similar, so some browser APIs may be restricted.')}
-              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('で開くとUSB・Bluetooth接続がフル利用できます。', 'to use USB and Bluetooth connections fully.')}
+              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('で開くとUSB接続がフル利用できます。', 'to use the USB connection fully.')}
             </div>
           ` : ''}
           <div class="connect-option-grid">
             <button type="button" class="connect-card" data-action="connect-serial" ${!hasSerial || busy ? 'disabled' : ''}>
               <strong>${L('🔌 USBケーブル接続 (Web Serial)', '🔌 USB cable (Web Serial)')}</strong>
-              <span class="muted">${L('USBでPCに繋いでいる場合（左手側・マスター側を接続）', 'When connected to the PC by USB (connect the left / central half)')}</span>
+              <span class="muted">${L('USBでPCに繋いでいる場合（マスター側を接続）', 'When connected to the PC by USB (connect the central half)')}</span>
               <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
             </button>
-            ${bleAllowed ? `<button type="button" class="connect-card ${this.device.localBleOpen ? 'active' : ''}" data-action="${hasLocalBle ? 'open-local-ble' : 'connect-ble'}" ${!canBle || busy ? 'disabled' : ''}>
-              <strong>${L('📶 Bluetooth接続', '📶 Bluetooth')} ${hasLocalBle ? L('(Windows BLE対応)', '(Windows BLE)') : '(Web BLE)'}</strong>
-              <span class="muted">${hasLocalBle
-                ? L('Windowsにペアリング済みのZMKキーボードへ直接接続', 'Connect directly to a ZMK keyboard paired with Windows')
-                : L('ZMK Studio BLEサービス経由でワイヤレス接続', 'Wireless connection via the ZMK Studio BLE service')}</span>
-              <span class="pill" ${hasLocalBle ? 'style="border-color:rgba(30,130,76,0.35); color:var(--emerald);"' : ''}>${hasLocalBle ? L('Windowsネイティブ利用可能', 'Windows native available') : (hasBle && isSecure ? L('利用可能', 'Available') : L('Chrome/Edge + localhost必須', 'Requires Chrome/Edge + localhost'))}</span>
-            </button>` : ''}
           </div>
-          ${bleAllowed ? '' : `<p class="muted" style="font-size:11.5px; margin:8px 0 10px;">${L('Web版はUSBケーブル接続のみです。Bluetoothで接続したい場合は、PCで start.bat から起動するローカル版を使ってください。', 'The web version supports USB cable only. To connect over Bluetooth, use the local version started with start.bat on your PC.')}</p>`}
-          ${hasLocalBle && this.device.localBleOpen ? `
-            <div class="ble-device-panel">
-              <div class="row-between" style="margin-bottom:10px;">
-                <strong style="font-size:13px;">${L('📶 Windowsペアリング済み Bluetooth デバイス', '📶 Bluetooth devices paired with Windows')}</strong>
-                <div class="row-gap">
-                  <button type="button" class="btn btn-sm" data-action="rescan-local-ble" ${this.device.localBleScanning || busy ? 'disabled' : ''}>
-                    ${this.device.localBleScanning ? L('スキャン中…', 'Scanning…') : L('🔄 再スキャン', '🔄 Rescan')}
-                  </button>
-                </div>
-              </div>
-              ${this.device.localBleScanning ? `
-                <p class="muted" style="margin:8px 0;">${L('ペアリング済みBluetoothデバイスのZMK Studio対応状況を確認中…', 'Checking paired Bluetooth devices for ZMK Studio support…')}</p>
-              ` : bleDevices.length === 0 ? `
-                <p class="muted" style="margin:8px 0;">${L('ペアリング済みのBLEデバイスが見つかりませんでした。Windowsの「設定 ＞ Bluetooth とデバイス」でキーボードをペアリング・接続してから再スキャンしてください。', 'No paired BLE devices were found. Pair and connect the keyboard in Windows Settings > Bluetooth & devices, then rescan.')}</p>
-              ` : `
-                <div class="ble-device-list">
-                  ${bleDevices.map((d) => `
-                    <div class="ble-device-row ${d.hasStudioService ? 'studio-ready' : ''}">
-                      <div class="ble-device-meta">
-                        <div class="row-gap">
-                          <strong>${escapeHtml(d.name)}</strong>
-                          ${d.hasStudioService
-                            ? `<span class="pill" style="border-color:rgba(30,130,76,0.4); color:var(--emerald);">${L('✓ ZMK Studio対応・接続中', '✓ ZMK Studio supported, connected')}</span>`
-                            : d.connected
-                              ? `<span class="pill">${L('接続中 (Studio未検出)', 'Connected (Studio not detected)')}</span>`
-                              : `<span class="pill">${L('未接続', 'Not connected')}</span>`
-                          }
-                        </div>
-                        <span class="muted" style="font-size:11px;">${d.hasStudioService
-                          ? L(`GATT RPC利用可能 (${escapeHtml(d.charProps || 'Indicate')})`, `GATT RPC available (${escapeHtml(d.charProps || 'Indicate')})`)
-                          : d.connected
-                            ? L('ZMK Studioサービスが未有効か、キーボード側で無効になっています', 'The ZMK Studio service is not enabled or is disabled on the keyboard')
-                            : L('キーボードの電源を入れてWindowsと接続してください', 'Turn the keyboard on and connect it to Windows')}</span>
-                      </div>
-                      <button
-                        type="button"
-                        class="btn btn-sm ${d.hasStudioService ? 'btn-primary' : ''}"
-                        data-connect-local-ble="${escapeHtml(d.id)}"
-                        ${busy ? 'disabled' : ''}
-                      >${d.hasStudioService ? L('接続', 'Connect') : L('接続試行', 'Try to connect')}</button>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-              ${hasBle && isSecure ? `
-                <div class="row-between" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border-subtle);">
-                  <span class="muted" style="font-size:11px;">${L('未ペアリング機器を探す場合:', 'To find unpaired devices:')}</span>
-                  <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''}>${L('ブラウザ標準 Web Bluetooth (全デバイス)', 'Browser Web Bluetooth (all devices)')}</button>
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-          ${bleAllowed && !hasLocalBle && hasBle && isSecure ? `
-            <div class="row-between" style="margin-bottom:10px;">
-              <span class="muted" style="font-size:11.5px;">${L('デバイス一覧にキーボードが出ない場合:', 'If the keyboard is not listed:')}</span>
-              <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''}>${L('全BLEデバイスから選択 (Web BLE)', 'Choose from all BLE devices (Web BLE)')}</button>
-            </div>
-          ` : ''}
-          ${busy ? `<p class="muted">${L('接続中…', 'Connecting…')} ${this.device.localBleOpen ? L('キーボードとBluetooth GATTセッションを確立しています…', 'Opening a Bluetooth GATT session with the keyboard…') : L('ブラウザのデバイス選択ダイアログからキーボードを選んでください。', 'Choose the keyboard in the browser\'s device picker.')}</p>` : ''}
+          ${busy ? `<p class="muted">${L('接続中… ブラウザのデバイス選択ダイアログからキーボードを選んでください。', 'Connecting… Choose the keyboard in the browser\'s device picker.')}</p>` : ''}
           ${this.device.connectError ? `<p style="color:var(--rose); font-size:12px;">${escapeHtml(this.device.connectError)}</p>` : ''}
           <div class="info-banner" style="margin-bottom:0;">
             <strong>${L('接続後の手順:', 'After connecting:')}</strong><br/>
@@ -3789,21 +3671,13 @@ export class StudioApp {
         this.device.connectModalOpen = true;
         this.device.connectError = '';
         this.render();
-        this.probeLocalBleBridge();
       });
     });
     q('[data-action="close-connect"]')?.addEventListener('click', () => {
       this.device.connectModalOpen = false;
       this.render();
     });
-    q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice('serial'));
-    q('[data-action="open-local-ble"]')?.addEventListener('click', () => this.scanLocalBleDevices());
-    q('[data-action="rescan-local-ble"]')?.addEventListener('click', () => this.scanLocalBleDevices());
-    qAll('[data-connect-local-ble]').forEach((btn) => {
-      btn.addEventListener('click', () => this.connectDevice('local-ble', { deviceId: btn.dataset.connectLocalBle }));
-    });
-    q('[data-action="connect-ble"]')?.addEventListener('click', () => this.connectDevice('ble'));
-    q('[data-action="connect-ble-all"]')?.addEventListener('click', () => this.connectDevice('ble', { acceptAll: true }));
+    q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice());
     q('[data-action="disconnect-device"]')?.addEventListener('click', () => this.disconnectDevice());
     q('[data-action="reload-device"]')?.addEventListener('click', () => this.loadFromDevice());
     q('[data-action="save-device"]')?.addEventListener('click', () => this.saveToDevice());

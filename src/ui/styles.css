@@ -1287,15 +1287,9 @@ input[type="checkbox"] {
 
 .connect-option-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr;
   gap: 12px;
   margin: 14px 0;
-}
-
-@media (max-width: 600px) {
-  .connect-option-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .connect-card {
@@ -1321,49 +1315,6 @@ input[type="checkbox"] {
 .connect-card:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.connect-card.active {
-  border-color: var(--accent);
-  background: #f5f9ff;
-  box-shadow: 0 0 0 2px rgba(0, 113, 227, 0.16);
-}
-
-.ble-device-panel {
-  margin: 4px 0 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: #f5f5f7;
-  border: 1px solid var(--border-subtle);
-}
-
-.ble-device-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ble-device-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-}
-
-.ble-device-row.studio-ready {
-  border-color: rgba(30, 130, 76, 0.35);
-  box-shadow: 0 2px 8px rgba(30, 130, 76, 0.08);
-}
-
-.ble-device-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
 }
 
 .diff-list {

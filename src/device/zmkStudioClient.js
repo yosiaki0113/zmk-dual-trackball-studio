@@ -1,5 +1,5 @@
 /**
- * ZMK Studio RPC Client (Web Serial & Web Bluetooth)
+ * ZMK Studio RPC Client (Web Serial)
  * Connects directly to ZMK Studio-enabled keyboards (CONFIG_ZMK_STUDIO=y),
  * reads layers/bindings/behaviors, and saves modified parts back to Flash (NVS).
  */
@@ -46,18 +46,8 @@ import {
 import { formatBindingZmk } from '../keymap/keycodes.js';
 import { KEY_COUNT } from '../keymap/layout.js';
 
-export const ZMK_STUDIO_SERVICE_UUID = '00000000-0196-6107-c967-c5cfb1c2482a';
-export const ZMK_STUDIO_CHAR_UUID = '00000001-0196-6107-c967-c5cfb1c2482a';
-
-// Standard Bluetooth Battery Service. ZMK exposes the central half's level here,
-// and with CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_PROXY=y a second Battery
-// Service whose levels carry the user description "Peripheral <n>".
-export const BATTERY_SERVICE_UUID = 0x180f;
-export const BATTERY_LEVEL_CHAR_UUID = 0x2a19;
-const CUD_DESCRIPTOR_UUID = 0x2901;
-const BATTERY_POLL_MS = 60000;
 // Firmware add-on (zmk-config src/battery_studio_rpc.c) that answers battery
-// levels over Studio RPC, so they can be read over USB too.
+// levels over Studio RPC over USB.
 export const PYURON_BATT_SUBSYSTEM_ID = 'pyuron_batt';
 const RPC_BATTERY_POLL_MS = 30000;
 
@@ -107,61 +97,10 @@ export function classifyBatteryLevels(entries) {
   return result;
 }
 
-function bytesToBase64(bytes) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
-
-function base64ToBytes(b64) {
-  const binary = atob(b64);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
-}
-
 export function checkTransportSupport() {
   const isSecure = typeof window !== 'undefined' ? window.isSecureContext : false;
   const hasSerial = typeof navigator !== 'undefined' && 'serial' in navigator;
-  const hasBle = typeof navigator !== 'undefined' && 'bluetooth' in navigator;
-  return { isSecure, hasSerial, hasBle };
-}
-
-let skipPermittedBleOnce = false;
-
-function withTimeout(promise, ms) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
-  ]).finally(() => clearTimeout(timer));
-}
-
-export async function checkLocalBleBridge() {
-  if (typeof window === 'undefined' || !window.location || window.location.protocol === 'file:') {
-    return { available: false, platform: '' };
-  }
-  try {
-    const res = await fetch('/api/ble/status', { cache: 'no-store' });
-    if (!res.ok) return { available: false, platform: '' };
-    const data = await res.json();
-    return { available: Boolean(data?.available), platform: data?.platform || '' };
-  } catch {
-    return { available: false, platform: '' };
-  }
-}
-
-export async function listLocalBleDevices() {
-  const res = await fetch('/api/ble/devices', { cache: 'no-store' });
-  const data = await res.json();
-  if (!res.ok || !data?.ok) {
-    throw new ZmkRpcError(data?.error || L('Windows Bluetooth デバイス一覧の取得に失敗しました。', 'Failed to get the Windows Bluetooth device list.'), 'BLE_LIST_ERROR');
-  }
-  return Array.isArray(data.devices) ? data.devices : [];
+  return { isSecure, hasSerial };
 }
 
 export async function checkLocalFirmwareRepo() {
@@ -214,12 +153,10 @@ export class ZmkStudioClient {
 
     // { central, peripherals[] } in percent, or null until a level is read.
     this.battery = null;
-    // '' | 'unsupported' (no Battery Service) | 'permission' (site not allowed to read it)
     this.batteryError = '';
-    this._bleDevice = null;
     this._batteryStop = null;
 
-    this.transportType = null; // 'serial' | 'ble'
+    this.transportType = null; // 'serial'
     this.label = '';
     this.connected = false;
     this._writeFn = null;
@@ -300,235 +237,6 @@ export class ZmkStudioClient {
     return this.label;
   }
 
-  async connectLocalBle(deviceId) {
-    if (!deviceId) {
-      throw new ZmkRpcError(L('接続するBluetoothデバイスを選択してください。', 'Choose a Bluetooth device to connect to.'), 'NO_DEVICE');
-    }
-
-    const connRes = await fetch('/api/ble/connect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceId })
-    });
-    const connData = await connRes.json();
-    if (!connRes.ok || !connData?.ok || !connData.sessionId) {
-      throw new ZmkRpcError(
-        connData?.error || L('Windows Bluetooth 接続に失敗しました。キーボードが接続済み・起動中か確認してください。', 'Windows Bluetooth connection failed. Check that the keyboard is on and connected.'),
-        'BLE_CONNECT_ERROR'
-      );
-    }
-
-    const sessionId = connData.sessionId;
-    this.label = connData.name || 'BLE ZMK Keyboard';
-    this.transportType = 'ble';
-    this.connected = true;
-    this._decoder = new FrameDecoder();
-
-    let closed = false;
-    const es = new EventSource(`/api/ble/events?sessionId=${encodeURIComponent(sessionId)}`);
-
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        resolve();
-      }, 1500);
-      es.onopen = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      es.onerror = () => {
-        if (es.readyState === EventSource.CLOSED) {
-          clearTimeout(timer);
-          reject(new ZmkRpcError(L('Bluetoothイベントストリームの確立に失敗しました。', 'Failed to open the Bluetooth event stream.'), 'BLE_STREAM_ERROR'));
-        }
-      };
-    });
-
-    es.addEventListener('data', (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg?.b64) {
-          this._handleIncomingBytes(base64ToBytes(msg.b64));
-        }
-      } catch {
-        // ignore malformed chunk
-      }
-    });
-
-    es.addEventListener('battery', (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (Array.isArray(msg?.levels)) this._setBatteryEntries(msg.levels);
-      } catch {
-        // ignore malformed battery event
-      }
-    });
-
-    es.addEventListener('disconnected', (ev) => {
-      if (closed) return;
-      closed = true;
-      try { es.close(); } catch {}
-      let reason = L('Bluetooth接続が切断されました。', 'The Bluetooth connection was lost.');
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg?.reason) reason = msg.reason;
-      } catch {}
-      this.connected = false;
-      this._rejectAllPending(reason);
-      this._stopBatteryMonitor();
-      this.onDisconnect();
-    });
-
-    this._writeFn = async (bytes) => {
-      const res = await fetch('/api/ble/write', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, b64: bytesToBase64(bytes) })
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new ZmkRpcError(data?.error || L('Bluetooth書き込みに失敗しました。', 'Bluetooth write failed.'), 'BLE_WRITE_ERROR');
-      }
-    };
-
-    this._closeFn = async () => {
-      if (closed) return;
-      closed = true;
-      try { es.close(); } catch {}
-      try {
-        await fetch('/api/ble/disconnect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId })
-        });
-      } catch {}
-    };
-
-    return this.label;
-  }
-
-  async connectBle(options = {}) {
-    const { isSecure, hasBle } = checkTransportSupport();
-    if (!isSecure || !hasBle) {
-      throw new ZmkRpcError(
-        L('Web Bluetooth は Chrome / Edge のセキュアコンテキスト（http://127.0.0.1:3456 または https://）でのみ利用できます。', 'Web Bluetooth only works in Chrome / Edge in a secure context (http://127.0.0.1:3456 or https://).'),
-        'UNSUPPORTED'
-      );
-    }
-
-    const requestOpts = options.acceptAll
-      ? {
-          acceptAllDevices: true,
-          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
-        }
-      : {
-          filters: [{ services: [ZMK_STUDIO_SERVICE_UUID] }],
-          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
-        };
-
-    // A keyboard that is already connected to Windows stops advertising, so it
-    // does not show up in Chrome's picker. Devices this site was allowed to use
-    // before can still be reached through getDevices(), so try those first.
-    // The picker needs a fresh click, so if reconnecting takes time and fails,
-    // the next click goes straight to the picker.
-    let dev = null;
-    if (!options.acceptAll && !skipPermittedBleOnce) {
-      const found = await this._findPermittedBleDevice();
-      if (found.device) {
-        dev = found.device;
-      } else if (found.tried) {
-        skipPermittedBleOnce = true;
-        throw new ZmkRpcError(
-          L('前回接続したキーボードに再接続できませんでした。キーボードの電源とBluetoothプロファイルを確認して、もう一度「Bluetooth接続」を押すとデバイス一覧が開きます。', 'Could not reconnect to the keyboard used last time. Check that it is on and on the right Bluetooth profile, then press Bluetooth again to open the device list.'),
-          'RECONNECT_FAILED'
-        );
-      }
-    }
-    skipPermittedBleOnce = false;
-    if (!dev) {
-      dev = await navigator.bluetooth.requestDevice(requestOpts);
-    }
-
-    if (!dev.gatt) {
-      throw new ZmkRpcError(L('GATT サーバーが利用できません。', 'The GATT server is not available.'), 'NO_GATT');
-    }
-
-    if (!dev.gatt.connected) {
-      await dev.gatt.connect();
-    }
-    const svc = await dev.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID);
-    const char = await svc.getCharacteristic(ZMK_STUDIO_CHAR_UUID);
-
-    try { await char.stopNotifications(); } catch {}
-    await char.startNotifications();
-
-    this.label = dev.name || 'BLE ZMK Keyboard';
-    this.transportType = 'ble';
-    this.connected = true;
-    this._decoder = new FrameDecoder();
-
-    const onValue = (ev) => {
-      const buf = ev.target?.value?.buffer;
-      if (buf) this._handleIncomingBytes(new Uint8Array(buf));
-    };
-    const onGattDisc = () => {
-      this._stopBatteryMonitor();
-      char.removeEventListener('characteristicvaluechanged', onValue);
-      dev.removeEventListener('gattserverdisconnected', onGattDisc);
-      this.connected = false;
-      this._rejectAllPending(L('Bluetooth接続が切断されました。', 'The Bluetooth connection was lost.'));
-      this.onDisconnect();
-    };
-
-    char.addEventListener('characteristicvaluechanged', onValue);
-    dev.addEventListener('gattserverdisconnected', onGattDisc);
-    this._bleDevice = dev;
-
-    const canWriteNoResp = Boolean(char.properties?.writeWithoutResponse) && typeof char.writeValueWithoutResponse === 'function';
-    const canWriteWithResp = Boolean(char.properties?.write) && typeof char.writeValueWithResponse === 'function';
-
-    this._writeFn = async (bytes) => {
-      // BLE GATT characteristic writes may have MTU limits; chunk conservatively
-      const maxChunk = 20;
-      for (let i = 0; i < bytes.length; i += maxChunk) {
-        const slice = bytes.subarray(i, i + maxChunk);
-        if (canWriteNoResp) {
-          await char.writeValueWithoutResponse(slice);
-        } else if (canWriteWithResp) {
-          await char.writeValueWithResponse(slice);
-        } else {
-          await char.writeValue(slice);
-        }
-      }
-    };
-
-    this._closeFn = async () => {
-      char.removeEventListener('characteristicvaluechanged', onValue);
-      dev.removeEventListener('gattserverdisconnected', onGattDisc);
-      if (dev.gatt.connected) dev.gatt.disconnect();
-    };
-
-    return this.label;
-  }
-
-  async _findPermittedBleDevice() {
-    if (typeof navigator.bluetooth.getDevices !== 'function') return { device: null, tried: false };
-    let devices = [];
-    try { devices = await navigator.bluetooth.getDevices(); } catch { return { device: null, tried: false }; }
-    let tried = false;
-    for (const d of devices) {
-      if (!d?.gatt) continue;
-      tried = true;
-      try {
-        await withTimeout(d.gatt.connect(), 8000);
-        await withTimeout(d.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID), 5000);
-        return { device: d, tried };
-      } catch {
-        try { if (d.gatt.connected) d.gatt.disconnect(); } catch {}
-      }
-    }
-    return { device: null, tried };
-  }
-
   _setBatteryEntries(entries) {
     const next = classifyBatteryLevels(entries);
     if (next.central === null && next.peripherals.length === 0) return;
@@ -538,91 +246,12 @@ export class ZmkStudioClient {
   }
 
   /**
-   * Starts reading battery levels. Over the Windows bridge the levels arrive
-   * as events on their own; over Web Bluetooth they are read from the Battery
-   * Service, then followed by notifications and a slow poll. USB has no
-   * battery channel. Call it after the initial Studio RPC load, so its GATT
-   * reads do not compete with that traffic.
+   * Starts polling battery levels via the firmware's "pyuron_batt" Studio RPC
+   * subsystem over USB.
    */
   async startBatteryMonitor() {
     if (!this.connected || this._batteryStop) return;
-    if (await this._startRpcBatteryMonitor()) return;
-    if (!this._bleDevice) return;
-    const dev = this._bleDevice;
-    let services;
-    try {
-      services = await dev.gatt.getPrimaryServices(BATTERY_SERVICE_UUID);
-    } catch (err) {
-      this.batteryError = err?.name === 'SecurityError' ? 'permission' : 'unsupported';
-      this.onBattery(this.battery);
-      return;
-    }
-
-    const items = [];
-    for (const svc of services) {
-      let chars = [];
-      try { chars = await svc.getCharacteristics(BATTERY_LEVEL_CHAR_UUID); } catch { chars = []; }
-      for (const ch of chars) {
-        let label = '';
-        try {
-          const desc = await ch.getDescriptor(CUD_DESCRIPTOR_UUID);
-          const v = await desc.readValue();
-          label = new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)).replace(/\0+$/, '');
-        } catch {
-          // no user description: classified by order
-        }
-        items.push({ ch, label, level: null });
-      }
-    }
-    if (items.length === 0) {
-      this.batteryError = 'unsupported';
-      this.onBattery(this.battery);
-      return;
-    }
-    this.batteryError = '';
-
-    const publish = () => this._setBatteryEntries(items.map((it) => ({ label: it.label, level: it.level })));
-    const readAll = async () => {
-      for (const it of items) {
-        try {
-          const v = await it.ch.readValue();
-          if (v.byteLength > 0) it.level = v.getUint8(0);
-        } catch {
-          // keep the last known level
-        }
-      }
-      publish();
-    };
-
-    const listeners = [];
-    let stopped = false;
-    const timer = setInterval(() => { if (!stopped) readAll(); }, BATTERY_POLL_MS);
-    this._batteryStop = () => {
-      stopped = true;
-      clearInterval(timer);
-      for (const [ch, fn] of listeners) {
-        try { ch.removeEventListener('characteristicvaluechanged', fn); } catch {}
-      }
-    };
-
-    await readAll();
-    for (const it of items) {
-      if (stopped) break;
-      const fn = (ev) => {
-        const v = ev.target?.value;
-        if (v && v.byteLength > 0) {
-          it.level = v.getUint8(0);
-          publish();
-        }
-      };
-      try {
-        await it.ch.startNotifications();
-        it.ch.addEventListener('characteristicvaluechanged', fn);
-        listeners.push([it.ch, fn]);
-      } catch {
-        // polling still covers this level
-      }
-    }
+    await this._startRpcBatteryMonitor();
   }
 
   // Works on every transport when the firmware has the "pyuron_batt" subsystem.
@@ -662,7 +291,6 @@ export class ZmkStudioClient {
 
   async disconnect() {
     this._stopBatteryMonitor();
-    this._bleDevice = null;
     this.connected = false;
     this._rejectAllPending(L('切断しました。', 'Disconnected.'));
     if (this._closeFn) {
