@@ -292,6 +292,8 @@ async function handleBleApi(req, res, urlObj) {
               }
             } else if (msg.type === 'data') {
               pushSse('data', { b64: msg.b64 });
+            } else if (msg.type === 'battery') {
+              pushSse('battery', { levels: Array.isArray(msg.levels) ? msg.levels : [] });
             } else if (msg.type === 'writeAck') {
               const pending = session.pendingWrites.get(msg.id);
               if (pending) {

@@ -186,12 +186,142 @@ class ZmkWinBleBridge {
         return int.TryParse(line.Substring(start, end - start), out val) ? val : 0;
     }
 
+    // Battery Service (0x180F). ZMK's central reports its own level in one
+    // service; with CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_PROXY=y a second
+    // one holds a level per split peripheral, described as "Peripheral <n>".
+    class BatteryItem {
+        public GattCharacteristic Ch;
+        public string Label = "";
+        public int Level = -1;
+    }
+
+    static readonly object BatteryLock = new object();
+
+    static void EmitBattery(List<BatteryItem> items) {
+        var sb = new StringBuilder();
+        sb.Append("{\"type\":\"battery\",\"levels\":[");
+        lock (BatteryLock) {
+            bool first = true;
+            foreach (var it in items) {
+                if (it.Level < 0) continue;
+                if (!first) sb.Append(",");
+                first = false;
+                sb.Append("{\"label\":\"" + JsonEscape(it.Label) + "\",\"level\":" + it.Level + "}");
+            }
+        }
+        sb.Append("]}");
+        EmitJson(sb.ToString());
+    }
+
+    static async Task<int> ReadBatteryLevelAsync(GattCharacteristic ch) {
+        try {
+            var res = await Await(ch.ReadValueAsync(BluetoothCacheMode.Uncached));
+            if (res == null || res.Status != GattCommunicationStatus.Success || res.Value == null || res.Value.Length == 0) return -1;
+            var reader = DataReader.FromBuffer(res.Value);
+            return reader.ReadByte();
+        } catch {
+            return -1;
+        }
+    }
+
+    static async Task<string> ReadUserDescriptionAsync(GattCharacteristic ch) {
+        try {
+            var dRes = await Await(ch.GetDescriptorsForUuidAsync(GattDescriptorUuids.CharacteristicUserDescription));
+            if (dRes == null || dRes.Status != GattCommunicationStatus.Success || dRes.Descriptors.Count == 0) return "";
+            var vRes = await Await(dRes.Descriptors[0].ReadValueAsync(BluetoothCacheMode.Uncached));
+            if (vRes == null || vRes.Status != GattCommunicationStatus.Success || vRes.Value == null || vRes.Value.Length == 0) return "";
+            var reader = DataReader.FromBuffer(vRes.Value);
+            var bytes = new byte[vRes.Value.Length];
+            reader.ReadBytes(bytes);
+            return Encoding.UTF8.GetString(bytes).TrimEnd('\0');
+        } catch {
+            return "";
+        }
+    }
+
+    // Runs until the token is cancelled. Battery problems never end the session.
+    static async Task MonitorBatteryAsync(BluetoothLEDevice le, List<GattDeviceService> keepServices, CancellationToken token) {
+        var items = new List<BatteryItem>();
+        try {
+            GattDeviceServicesResult svcRes = null;
+            try {
+                svcRes = await Await(le.GetGattServicesForUuidAsync(GattServiceUuids.Battery, BluetoothCacheMode.Uncached));
+            } catch { svcRes = null; }
+            if (svcRes == null || svcRes.Status != GattCommunicationStatus.Success || svcRes.Services.Count == 0) {
+                try {
+                    svcRes = await Await(le.GetGattServicesForUuidAsync(GattServiceUuids.Battery));
+                } catch { svcRes = null; }
+            }
+            if (svcRes == null || svcRes.Status != GattCommunicationStatus.Success) return;
+
+            foreach (var bs in svcRes.Services) {
+                lock (BatteryLock) { keepServices.Add(bs); }
+                GattCharacteristicsResult chRes = null;
+                try {
+                    chRes = await Await(bs.GetCharacteristicsForUuidAsync(GattCharacteristicUuids.BatteryLevel));
+                } catch { chRes = null; }
+                if (chRes == null || chRes.Status != GattCommunicationStatus.Success) continue;
+                foreach (var c in chRes.Characteristics) {
+                    var item = new BatteryItem();
+                    item.Ch = c;
+                    item.Label = await ReadUserDescriptionAsync(c);
+                    items.Add(item);
+                }
+            }
+            if (items.Count == 0) return;
+
+            foreach (var it in items) {
+                it.Level = await ReadBatteryLevelAsync(it.Ch);
+            }
+            EmitBattery(items);
+
+            foreach (var it in items) {
+                var captured = it;
+                captured.Ch.ValueChanged += (sender, ev) => {
+                    try {
+                        var buf = ev.CharacteristicValue;
+                        if (buf == null || buf.Length == 0) return;
+                        var reader = DataReader.FromBuffer(buf);
+                        int lvl = reader.ReadByte();
+                        lock (BatteryLock) { captured.Level = lvl; }
+                        EmitBattery(items);
+                    } catch { }
+                };
+                try {
+                    if (captured.Ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)) {
+                        await Await(captured.Ch.WriteClientCharacteristicConfigurationDescriptorAsync(
+                            GattClientCharacteristicConfigurationDescriptorValue.Notify));
+                    }
+                } catch { }
+            }
+
+            // Slow poll in case notifications are not delivered (Windows may own the CCCD).
+            while (!token.IsCancellationRequested) {
+                try {
+                    await Task.Delay(60000, token);
+                } catch (TaskCanceledException) {
+                    break;
+                }
+                bool changed = false;
+                foreach (var it in items) {
+                    int lvl = await ReadBatteryLevelAsync(it.Ch);
+                    if (lvl < 0) continue;
+                    lock (BatteryLock) {
+                        if (it.Level != lvl) { it.Level = lvl; changed = true; }
+                    }
+                }
+                if (changed) EmitBattery(items);
+            }
+        } catch { }
+    }
+
     static async Task<int> ConnectAsync(string deviceId) {
         BluetoothLEDevice le = null;
         GattDeviceService svc = null;
         GattSession session = null;
         GattCharacteristic ch = null;
         var cts = new CancellationTokenSource();
+        var batteryServices = new List<GattDeviceService>();
 
         try {
             le = await Await(BluetoothLEDevice.FromIdAsync(deviceId));
@@ -312,6 +442,8 @@ class ZmkWinBleBridge {
                 ",\"writeMode\":\"" + (writeOpt == GattWriteOption.WriteWithoutResponse ? "withoutResponse" : "withResponse") + "\"}"
             );
 
+            var batteryTask = Task.Run(() => MonitorBatteryAsync(le, batteryServices, cts.Token));
+
             // Command loop reading JSON lines from stdin
             var readTask = Task.Run(async () => {
                 string line;
@@ -360,6 +492,11 @@ class ZmkWinBleBridge {
                     Await(ch.WriteClientCharacteristicConfigurationDescriptorAsync(
                         GattClientCharacteristicConfigurationDescriptorValue.None)).Wait(1500);
                 } catch { }
+            }
+            lock (BatteryLock) {
+                foreach (var bs in batteryServices) {
+                    try { bs.Dispose(); } catch { }
+                }
             }
             if (session != null) try { session.Dispose(); } catch { }
             if (svc != null) try { svc.Dispose(); } catch { }

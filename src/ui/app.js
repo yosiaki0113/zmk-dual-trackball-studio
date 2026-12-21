@@ -319,6 +319,8 @@ export class StudioApp {
       localBleScanning: false,
       localBleDevices: [],
       showDiffList: false,
+      battery: null,
+      batteryError: '',
       rip: {
         supported: false,
         subsystemIndex: null,
@@ -777,9 +779,17 @@ export class StudioApp {
           }
         }
       },
+      onBattery: (battery) => {
+        if (this.device.client && this.device.client !== client) return;
+        this.device.battery = battery;
+        this.device.batteryError = client.batteryError;
+        if (this.device.connected) this.render();
+      },
       onDisconnect: () => {
         this.device.connected = false;
         this.device.client = null;
+        this.device.battery = null;
+        this.device.batteryError = '';
         this.device.connecting = false;
         this.device.saving = false;
         this.showToast(L('キーボードとの接続が切断されました', 'Keyboard disconnected'));
@@ -799,6 +809,9 @@ export class StudioApp {
 
       this.device.client = client;
       this.device.connected = true;
+      // The Windows bridge may already have sent levels while connecting.
+      this.device.battery = client.battery;
+      this.device.batteryError = '';
       this.device.transportType = transportMode === 'local-ble' ? 'ble' : transportMode;
       this.device.name = label;
       this.device.connectModalOpen = false;
@@ -814,6 +827,8 @@ export class StudioApp {
       } else {
         this.showToast(L('接続しました（キーボードの &studio_unlock でロック解除してください）', 'Connected (press &studio_unlock on the keyboard to unlock)'));
       }
+      // Battery reads start after the settings load so they don't slow it down.
+      client.startBatteryMonitor().catch(() => {});
     } catch (err) {
       try { await client.disconnect(); } catch {}
       this.device.connected = false;
@@ -2618,6 +2633,7 @@ export class StudioApp {
               <span class="dot" style="background:${isUnlocked ? 'var(--emerald)' : 'var(--amber)'}"></span>
               ${escapeHtml(this.device.name)} (${transportBadge})
             </span>
+            ${this.renderBatteryPill()}
             ${!isUnlocked
               ? `<span style="color:var(--amber); font-weight:600; font-size:12px;">${L('🔒 ロック中 — キーボードの', '🔒 Locked — press the')} <code>&amp;studio_unlock</code> ${L('キーを押してください', 'key on the keyboard')}</span>`
               : hasKeymapChanges
@@ -2646,6 +2662,32 @@ export class StudioApp {
         </div>
       </div>
     `;
+  }
+
+  // Battery levels of both halves. Pyuron's right half is the split central
+  // (its own level); peripheral 0 is the left half.
+  renderBatteryPill() {
+    if (this.device.transportType !== 'ble') return '';
+    const b = this.device.battery;
+    if (!b) {
+      if (this.device.batteryError === 'permission') {
+        return `<span class="pill battery-pill battery-unknown" title="${L('このページには電池残量を読む許可がまだありません。ブラウザのサイト設定でこのキーボードのBluetooth許可を一度削除し、Bluetooth接続をやり直すと読めるようになります。', 'This page is not yet allowed to read the battery level. Remove this keyboard from the site\'s Bluetooth permissions in the browser settings, then connect over Bluetooth again.')}">🔋 —</span>`;
+      }
+      return '';
+    }
+    const parts = [];
+    const sideName = (i) => (i === 0 ? L('左', 'L') : `P${i + 1}`);
+    (b.peripherals || []).forEach((lvl, i) => parts.push({ name: sideName(i), level: lvl }));
+    if (b.central !== null && b.central !== undefined) parts.push({ name: L('右', 'R'), level: b.central });
+    if (parts.length === 0) return '';
+    const known = parts.filter((p) => p.level !== null && p.level !== undefined).map((p) => p.level);
+    const low = known.length > 0 ? Math.min(...known) : null;
+    const tone = low === null ? 'battery-unknown' : low <= 15 ? 'battery-low' : low <= 30 ? 'battery-mid' : 'battery-ok';
+    const text = parts
+      .map((p) => `${p.name} ${p.level === null || p.level === undefined ? '—' : `${p.level}%`}`)
+      .join(' · ');
+    const title = L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
+    return `<span class="pill battery-pill ${tone}" title="${title}">🔋 ${escapeHtml(text)}</span>`;
   }
 
   // The device bar sits in the tab row; the optional change list opens below it in the page body.

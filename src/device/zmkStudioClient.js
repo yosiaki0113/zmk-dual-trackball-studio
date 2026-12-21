@@ -49,6 +49,46 @@ import { KEY_COUNT } from '../keymap/layout.js';
 export const ZMK_STUDIO_SERVICE_UUID = '00000000-0196-6107-c967-c5cfb1c2482a';
 export const ZMK_STUDIO_CHAR_UUID = '00000001-0196-6107-c967-c5cfb1c2482a';
 
+// Standard Bluetooth Battery Service. ZMK exposes the central half's level here,
+// and with CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_PROXY=y a second Battery
+// Service whose levels carry the user description "Peripheral <n>".
+export const BATTERY_SERVICE_UUID = 0x180f;
+export const BATTERY_LEVEL_CHAR_UUID = 0x2a19;
+const CUD_DESCRIPTOR_UUID = 0x2901;
+const BATTERY_POLL_MS = 60000;
+
+/**
+ * Sorts battery level readings ({ label, level } in GATT order) into the
+ * central half and the split peripherals. Readings labelled "Peripheral <n>"
+ * go to peripheral n; the first unlabelled one is the central half.
+ * A peripheral that reports 0 has not sent a level yet, so it is unknown (null).
+ */
+export function classifyBatteryLevels(entries) {
+  const result = { central: null, peripherals: [] };
+  const unlabelled = [];
+  for (const e of entries || []) {
+    const raw = Number(e?.level);
+    const level = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : null;
+    const m = /peripheral\s*(\d+)/i.exec(String(e?.label || ''));
+    if (m) {
+      result.peripherals[Number(m[1])] = level === 0 ? null : level;
+    } else {
+      unlabelled.push(level);
+    }
+  }
+  if (unlabelled.length > 0) result.central = unlabelled.shift();
+  // Without descriptors (some stacks hide them), extra levels are peripherals in order.
+  for (const level of unlabelled) {
+    let idx = 0;
+    while (result.peripherals[idx] !== undefined) idx++;
+    result.peripherals[idx] = level === 0 ? null : level;
+  }
+  for (let i = 0; i < result.peripherals.length; i++) {
+    if (result.peripherals[i] === undefined) result.peripherals[i] = null;
+  }
+  return result;
+}
+
 function bytesToBase64(bytes) {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -152,6 +192,14 @@ export class ZmkStudioClient {
   constructor(callbacks = {}) {
     this.onNotification = callbacks.onNotification || (() => {});
     this.onDisconnect = callbacks.onDisconnect || (() => {});
+    this.onBattery = callbacks.onBattery || (() => {});
+
+    // { central, peripherals[] } in percent, or null until a level is read.
+    this.battery = null;
+    // '' | 'unsupported' (no Battery Service) | 'permission' (site not allowed to read it)
+    this.batteryError = '';
+    this._bleDevice = null;
+    this._batteryStop = null;
 
     this.transportType = null; // 'serial' | 'ble'
     this.label = '';
@@ -287,6 +335,15 @@ export class ZmkStudioClient {
       }
     });
 
+    es.addEventListener('battery', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (Array.isArray(msg?.levels)) this._setBatteryEntries(msg.levels);
+      } catch {
+        // ignore malformed battery event
+      }
+    });
+
     es.addEventListener('disconnected', (ev) => {
       if (closed) return;
       closed = true;
@@ -341,11 +398,11 @@ export class ZmkStudioClient {
     const requestOpts = options.acceptAll
       ? {
           acceptAllDevices: true,
-          optionalServices: [ZMK_STUDIO_SERVICE_UUID]
+          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
         }
       : {
           filters: [{ services: [ZMK_STUDIO_SERVICE_UUID] }],
-          optionalServices: [ZMK_STUDIO_SERVICE_UUID]
+          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
         };
 
     // A keyboard that is already connected to Windows stops advertising, so it
@@ -394,6 +451,7 @@ export class ZmkStudioClient {
       if (buf) this._handleIncomingBytes(new Uint8Array(buf));
     };
     const onGattDisc = () => {
+      this._stopBatteryMonitor();
       char.removeEventListener('characteristicvaluechanged', onValue);
       dev.removeEventListener('gattserverdisconnected', onGattDisc);
       this.connected = false;
@@ -403,6 +461,7 @@ export class ZmkStudioClient {
 
     char.addEventListener('characteristicvaluechanged', onValue);
     dev.addEventListener('gattserverdisconnected', onGattDisc);
+    this._bleDevice = dev;
 
     const canWriteNoResp = Boolean(char.properties?.writeWithoutResponse) && typeof char.writeValueWithoutResponse === 'function';
     const canWriteWithResp = Boolean(char.properties?.write) && typeof char.writeValueWithResponse === 'function';
@@ -450,7 +509,110 @@ export class ZmkStudioClient {
     return { device: null, tried };
   }
 
+  _setBatteryEntries(entries) {
+    const next = classifyBatteryLevels(entries);
+    if (next.central === null && next.peripherals.length === 0) return;
+    const prev = this.battery;
+    this.battery = next;
+    if (JSON.stringify(prev) !== JSON.stringify(next)) this.onBattery(next);
+  }
+
+  /**
+   * Starts reading battery levels. Over the Windows bridge the levels arrive
+   * as events on their own; over Web Bluetooth they are read from the Battery
+   * Service, then followed by notifications and a slow poll. USB has no
+   * battery channel. Call it after the initial Studio RPC load, so its GATT
+   * reads do not compete with that traffic.
+   */
+  async startBatteryMonitor() {
+    if (!this.connected || !this._bleDevice || this._batteryStop) return;
+    const dev = this._bleDevice;
+    let services;
+    try {
+      services = await dev.gatt.getPrimaryServices(BATTERY_SERVICE_UUID);
+    } catch (err) {
+      this.batteryError = err?.name === 'SecurityError' ? 'permission' : 'unsupported';
+      this.onBattery(this.battery);
+      return;
+    }
+
+    const items = [];
+    for (const svc of services) {
+      let chars = [];
+      try { chars = await svc.getCharacteristics(BATTERY_LEVEL_CHAR_UUID); } catch { chars = []; }
+      for (const ch of chars) {
+        let label = '';
+        try {
+          const desc = await ch.getDescriptor(CUD_DESCRIPTOR_UUID);
+          const v = await desc.readValue();
+          label = new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)).replace(/\0+$/, '');
+        } catch {
+          // no user description: classified by order
+        }
+        items.push({ ch, label, level: null });
+      }
+    }
+    if (items.length === 0) {
+      this.batteryError = 'unsupported';
+      this.onBattery(this.battery);
+      return;
+    }
+    this.batteryError = '';
+
+    const publish = () => this._setBatteryEntries(items.map((it) => ({ label: it.label, level: it.level })));
+    const readAll = async () => {
+      for (const it of items) {
+        try {
+          const v = await it.ch.readValue();
+          if (v.byteLength > 0) it.level = v.getUint8(0);
+        } catch {
+          // keep the last known level
+        }
+      }
+      publish();
+    };
+
+    const listeners = [];
+    let stopped = false;
+    const timer = setInterval(() => { if (!stopped) readAll(); }, BATTERY_POLL_MS);
+    this._batteryStop = () => {
+      stopped = true;
+      clearInterval(timer);
+      for (const [ch, fn] of listeners) {
+        try { ch.removeEventListener('characteristicvaluechanged', fn); } catch {}
+      }
+    };
+
+    await readAll();
+    for (const it of items) {
+      if (stopped) break;
+      const fn = (ev) => {
+        const v = ev.target?.value;
+        if (v && v.byteLength > 0) {
+          it.level = v.getUint8(0);
+          publish();
+        }
+      };
+      try {
+        await it.ch.startNotifications();
+        it.ch.addEventListener('characteristicvaluechanged', fn);
+        listeners.push([it.ch, fn]);
+      } catch {
+        // polling still covers this level
+      }
+    }
+  }
+
+  _stopBatteryMonitor() {
+    if (this._batteryStop) {
+      this._batteryStop();
+      this._batteryStop = null;
+    }
+  }
+
   async disconnect() {
+    this._stopBatteryMonitor();
+    this._bleDevice = null;
     this.connected = false;
     this._rejectAllPending(L('切断しました。', 'Disconnected.'));
     if (this._closeFn) {

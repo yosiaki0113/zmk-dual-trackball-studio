@@ -1148,6 +1148,28 @@ input[type="checkbox"] {
   font-size: 11px;
 }
 
+.battery-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+.battery-pill.battery-ok {
+  color: var(--emerald);
+}
+
+.battery-pill.battery-mid {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.battery-pill.battery-low {
+  color: var(--rose);
+  border-color: var(--rose);
+}
+
+.battery-pill.battery-unknown {
+  color: var(--text-secondary, #6e6e73);
+}
+
 .device-bar-inline .btn-sm {
   padding: 4px 10px;
   font-size: 11px;
