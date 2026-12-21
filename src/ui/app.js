@@ -196,18 +196,27 @@ function gcd(a, b) {
   return a || 1;
 }
 
-// multiplier / divisor -> percentage for display (up to one decimal place)
+// multiplier / divisor -> integer percentage for display
 function scaleToPercent(mul, div) {
   const m = Number(mul) || 0;
   const d = Math.max(1, Number(div) || 1);
-  return Math.round((m / d) * 1000) / 10;
+  return Math.round((m / d) * 100);
 }
 
-// percentage (0.1 - 1000, one decimal place) -> smallest multiplier / divisor pair
+// integer percentage (1 - 1000) -> smallest multiplier / divisor pair
 function percentToScale(pct) {
-  const tenths = Math.min(10000, Math.max(1, Math.round((Number(pct) || 100) * 10)));
-  const g = gcd(tenths, 1000);
-  return { mul: tenths / g, div: 1000 / g };
+  const intPct = Math.min(1000, Math.max(1, Math.round(Number(pct) || 100)));
+  const g = gcd(intPct, 100);
+  return { mul: intPct / g, div: 100 / g };
+}
+
+function sanitizeIntInput(raw, allowNegative) {
+  const str = String(raw ?? '');
+  const neg = allowNegative && str.trim().startsWith('-');
+  const digits = str.replace(/\D+/g, '');
+  if (!digits) return neg ? '-' : '';
+  const trimmed = digits.replace(/^0+(?=\d)/, '');
+  return (neg ? '-' : '') + trimmed;
 }
 
 function loadSavedLang() {
@@ -275,6 +284,7 @@ export class StudioApp {
       importError: '',
       toastMsg: '',
       autoMousePreviewLayer: null,
+      ripNumpad: null, // { procId, field: 'speed' | 'rot', value: string, fresh: boolean }
       ripSetupOpen: false,
       ripSetupTab: 'west' // 'west' | 'conf' | 'keymap'
     };
@@ -434,6 +444,13 @@ export class StudioApp {
       if (e.target?.closest?.('[data-led-pop-wrap]')) return;
       this.ui.ledPopLayer = null;
       this.root.querySelectorAll('[data-led-pop-wrap].open').forEach((w) => w.classList.remove('open'));
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.ui.ripNumpad) return;
+      if (e.target?.closest?.('.numpad-anchor')) return;
+      this.ui.ripNumpad = null;
+      this.render();
     });
     window.addEventListener('keydown', (e) => {
       if (this.ui.activeTab === 'test') return; // the typing test owns the keyboard there
@@ -2152,6 +2169,130 @@ export class StudioApp {
     `;
   }
 
+  openRipNumpad(procId, field, currentVal) {
+    const cur = this.ui.ripNumpad;
+    if (cur && cur.procId === procId && cur.field === field) return;
+    this.ui.ripNumpad = {
+      procId,
+      field,
+      value: String(Math.round(Number(currentVal) || 0)),
+      fresh: true
+    };
+    this.render();
+    const sel = field === 'speed' ? `[data-rip-pct="${procId}"]` : `[data-rip-rot="${procId}"]`;
+    const inputEl = this.root.querySelector(sel);
+    if (inputEl) {
+      inputEl.focus();
+      inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+    }
+  }
+
+  applyRipNumpadKey(key) {
+    const np = this.ui.ripNumpad;
+    if (!np) return;
+    const allowNeg = np.field === 'rot';
+    if (key === 'close') {
+      this.ui.ripNumpad = null;
+      this.render();
+      return;
+    }
+    if (key === 'ok') {
+      this.commitRipNumpad();
+      return;
+    }
+    if (key === 'clear') {
+      np.value = '';
+      np.fresh = false;
+    } else if (key === 'back') {
+      np.value = np.value.slice(0, -1);
+      np.fresh = false;
+    } else if (key === 'sign' && allowNeg) {
+      if (!np.value || np.value === '0') {
+        np.value = '-';
+      } else if (np.value.startsWith('-')) {
+        np.value = np.value.slice(1);
+      } else {
+        np.value = `-${np.value}`;
+      }
+      np.fresh = false;
+    } else if (/^[0-9]$/.test(key)) {
+      const nextRaw = np.fresh ? key : `${np.value}${key}`;
+      const cleaned = sanitizeIntInput(nextRaw, allowNeg);
+      const maxLen = allowNeg && cleaned.startsWith('-') ? 5 : 4;
+      if (cleaned.length <= maxLen) {
+        np.value = cleaned;
+        np.fresh = false;
+      }
+    }
+    this.syncRipNumpadDom();
+  }
+
+  syncRipNumpadDom() {
+    const np = this.ui.ripNumpad;
+    if (!np) return;
+    const unit = np.field === 'speed' ? '%' : '°';
+    const sel = np.field === 'speed' ? `[data-rip-pct="${np.procId}"]` : `[data-rip-rot="${np.procId}"]`;
+    const inputEl = this.root.querySelector(sel);
+    if (inputEl && inputEl.value !== np.value) inputEl.value = np.value;
+    const dispEl = this.root.querySelector('.rip-numpad-display');
+    if (dispEl) dispEl.textContent = `${np.value || '0'}${unit}`;
+  }
+
+  commitRipNumpad(overrideValue) {
+    const np = this.ui.ripNumpad;
+    if (!np) return;
+    const raw = overrideValue !== undefined ? overrideValue : np.value;
+    const { procId, field } = np;
+    this.ui.ripNumpad = null;
+    if (field === 'speed') {
+      const intPct = Math.min(1000, Math.max(1, Math.round(Number(raw) || 100)));
+      const { mul, div } = percentToScale(intPct);
+      this.updateRipScale(procId, mul, div);
+    } else {
+      const value = Math.max(-180, Math.min(180, Math.round(Number(raw) || 0)));
+      this.updateRipField(procId, { setRotation: { id: procId, value, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: value });
+    }
+  }
+
+  renderRipNumpad(procId, field) {
+    const np = this.ui.ripNumpad;
+    if (!np || np.procId !== procId || np.field !== field) return '';
+    const isRot = field === 'rot';
+    const unit = isRot ? '°' : '%';
+    const rangeHint = isRot ? '-180 〜 180°' : '1 〜 1000%';
+    return `
+      <div class="rip-numpad" role="dialog" aria-label="${isRot ? L('回転角度 電卓パッド', 'Rotation number pad') : L('速度 電卓パッド', 'Speed number pad')}">
+        <div class="rip-numpad-head">
+          <div>
+            <div class="rip-numpad-display">${escapeHtml(np.value || '0')}${unit}</div>
+            <div class="rip-numpad-range">${rangeHint}</div>
+          </div>
+          <button type="button" class="btn btn-sm rip-numpad-close" data-numpad-key="close" aria-label="${L('閉じる', 'Close')}">✕</button>
+        </div>
+        <div class="rip-numpad-grid">
+          <button type="button" class="rip-numpad-key" data-numpad-key="7">7</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="8">8</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="9">9</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="4">4</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="5">5</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="6">6</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="1">1</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="2">2</button>
+          <button type="button" class="rip-numpad-key" data-numpad-key="3">3</button>
+          ${isRot
+            ? `<button type="button" class="rip-numpad-key rip-numpad-fn" data-numpad-key="sign" title="${L('符号切替 (+/-)', 'Toggle sign (+/-)')}">±</button>`
+            : `<button type="button" class="rip-numpad-key rip-numpad-fn" data-numpad-key="clear">C</button>`}
+          <button type="button" class="rip-numpad-key" data-numpad-key="0">0</button>
+          <button type="button" class="rip-numpad-key rip-numpad-fn" data-numpad-key="back" aria-label="${L('1文字削除', 'Backspace')}">⌫</button>
+        </div>
+        <div class="rip-numpad-foot">
+          ${isRot ? `<button type="button" class="btn btn-sm" data-numpad-key="clear">C</button>` : ''}
+          <button type="button" class="btn btn-sm btn-primary rip-numpad-ok" data-numpad-key="ok">${L('確定', 'OK')}</button>
+        </div>
+      </div>
+    `;
+  }
+
   renderLiveRipSection() {
     const rip = this.device.rip;
     const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
@@ -2185,7 +2326,6 @@ export class StudioApp {
                         <div class="row-gap">
                           <div class="trackball-orb ${isLeftBall ? 'mode-scroll' : 'mode-cursor'}" style="width:26px;height:26px;margin:0;"></div>
                           <strong>#${p.id}: ${escapeHtml(p.name || `Processor ${p.id}`)}</strong>
-                          <span class="pill">${speedPct}%</span>
                         </div>
                         <div class="row-gap">
                           <div class="rip-mode-seg" role="radiogroup" aria-label="${L('モード', 'Mode')}">
@@ -2197,17 +2337,23 @@ export class StudioApp {
                       </div>
 
                       <div class="tb-grid-2">
-                        <div class="field">
+                        <div class="field numpad-anchor">
                           <label class="field-label">${L('速度 (%)', 'Speed (%)')}</label>
                           <div class="pct-row">
-                            <input type="number" min="0.1" max="1000" step="1" class="num-input" data-rip-pct="${p.id}" value="${speedPct}"
-                                   title="${L('100% = センサーそのままの速さ。50%で半分、200%で2倍になります。', '100% = raw sensor speed. 50% is half, 200% is double.')}" />
+                            <input type="text" inputmode="numeric" class="num-input" data-rip-pct="${p.id}" value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' ? escapeHtml(this.ui.ripNumpad.value) : speedPct}"
+                                   title="${L('1% 〜 1000% の整数で指定します（100% = 標準）。クリックで電卓パッドが開きます。', 'Integer from 1% to 1000% (100% = raw speed). Click to open the number pad.')}" />
                             <span class="pct-unit">%</span>
                           </div>
+                          ${this.renderRipNumpad(p.id, 'speed')}
                         </div>
-                        <div class="field">
-                          <label class="field-label">${L('回転角度:', 'Rotation:')} <strong>${p.rotationDegrees}°</strong></label>
-                          <input type="range" min="-180" max="180" step="5" style="width:100%" data-rip-rot="${p.id}" value="${p.rotationDegrees}" />
+                        <div class="field numpad-anchor">
+                          <label class="field-label">${L('回転角度 (°)', 'Rotation (°)')}</label>
+                          <div class="pct-row">
+                            <input type="text" inputmode="numeric" class="num-input" data-rip-rot="${p.id}" value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(p.rotationDegrees) || 0)}"
+                                   title="${L('-180° 〜 180° の整数で指定します。クリックで電卓パッドが開きます。', 'Integer from -180° to 180°. Click to open the number pad.')}" />
+                            <span class="pct-unit">°</span>
+                          </div>
+                          ${this.renderRipNumpad(p.id, 'rot')}
                         </div>
                       </div>
 
@@ -3219,17 +3365,58 @@ export class StudioApp {
       btn.addEventListener('click', () => this.resetRipProcessor(Number(btn.dataset.ripReset)));
     });
     qAll('[data-rip-pct]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripPct);
-        const { mul, div } = percentToScale(e.target.value);
-        this.updateRipScale(id, mul, div);
+      const id = Number(el.dataset.ripPct);
+      el.addEventListener('click', () => this.openRipNumpad(id, 'speed', el.value));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'speed', el.value));
+      el.addEventListener('input', (e) => {
+        const cleaned = sanitizeIntInput(e.target.value, false);
+        e.target.value = cleaned;
+        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'speed') {
+          this.ui.ripNumpad.value = cleaned;
+          this.ui.ripNumpad.fresh = false;
+          this.syncRipNumpadDom();
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitRipNumpad(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.ui.ripNumpad = null;
+          this.render();
+        }
       });
     });
     qAll('[data-rip-rot]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripRot);
-        const value = Number(e.target.value) || 0;
-        this.updateRipField(id, { setRotation: { id, value, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: value });
+      const id = Number(el.dataset.ripRot);
+      el.addEventListener('click', () => this.openRipNumpad(id, 'rot', el.value));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'rot', el.value));
+      el.addEventListener('input', (e) => {
+        const cleaned = sanitizeIntInput(e.target.value, true);
+        e.target.value = cleaned;
+        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'rot') {
+          this.ui.ripNumpad.value = cleaned;
+          this.ui.ripNumpad.fresh = false;
+          this.syncRipNumpadDom();
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitRipNumpad(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.ui.ripNumpad = null;
+          this.render();
+        }
+      });
+    });
+    qAll('[data-numpad-key]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.applyRipNumpadKey(btn.dataset.numpadKey);
       });
     });
     qAll('[data-rip-mode]').forEach((el) => {

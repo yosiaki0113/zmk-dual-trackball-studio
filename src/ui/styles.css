@@ -1854,6 +1854,103 @@ input[type="checkbox"] {
   color: var(--text-secondary, #6e6e73);
 }
 
+/* Calculator numpad popover for trackball speed & rotation */
+.numpad-anchor {
+  position: relative;
+}
+
+.rip-numpad {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: 224px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.rip-numpad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: #f5f5f7;
+  border: 1px solid var(--border-subtle);
+}
+
+.rip-numpad-display {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.rip-numpad-range {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.rip-numpad-close {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.rip-numpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.rip-numpad-key {
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: background 0.1s, border-color 0.1s, transform 0.06s;
+}
+
+.rip-numpad-key:hover {
+  background: #f5f9ff;
+  border-color: var(--accent);
+}
+
+.rip-numpad-key:active {
+  transform: scale(0.96);
+  background: var(--accent-soft);
+}
+
+.rip-numpad-fn {
+  background: #f5f5f7;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.rip-numpad-foot {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.rip-numpad-ok {
+  flex: 1;
+  justify-content: center;
+  font-weight: 700;
+}
+
 /* ---------- Combos / Macros tabs: slot list + editor ---------- */
 .split-layout {
   display: grid;
