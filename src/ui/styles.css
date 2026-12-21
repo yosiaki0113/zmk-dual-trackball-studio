@@ -351,16 +351,17 @@ code {
 
 .disconnected-connect-btn {
   pointer-events: auto;
-  padding: 14px 28px;
-  font-size: 15px;
-  font-weight: 600;
+  padding: clamp(22px, 3.2vw, 38px) clamp(36px, 6vw, 76px);
+  font-size: clamp(24px, 3.2vw, 40px);
+  font-weight: 700;
+  gap: 14px;
   border-radius: var(--radius-pill);
-  box-shadow: 0 12px 32px rgba(0, 113, 227, 0.32), 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 20px 48px rgba(0, 113, 227, 0.36), 0 4px 14px rgba(0, 0, 0, 0.14);
 }
 
 .disconnected-connect-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 16px 36px rgba(0, 113, 227, 0.38), 0 4px 12px rgba(0, 0, 0, 0.14);
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 24px 56px rgba(0, 113, 227, 0.42), 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
 /* Layer Strip (Apple Segmented Pills) */

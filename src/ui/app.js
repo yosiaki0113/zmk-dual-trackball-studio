@@ -2825,10 +2825,6 @@ export class StudioApp {
               </select>
             </label>
             <button type="button" class="btn" data-action="open-import">📥 ${this.t('importBtn')}</button>
-            ${this.device.connected
-              ? `<button type="button" class="btn btn-success" data-action="open-connect">🔌 ${escapeHtml(this.device.name)}</button>`
-              : `<button type="button" class="btn btn-primary" data-action="open-connect">🔌 ${this.t('connectBtn')}</button>`
-            }
             <button type="button" class="btn" data-goto-tab="export">📤 ${this.t('exportBtn')}</button>
           </div>
         </header>
