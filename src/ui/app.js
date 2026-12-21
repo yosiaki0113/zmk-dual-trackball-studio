@@ -1984,7 +1984,9 @@ export class StudioApp {
             <span class="kc-main">${escapeHtml(s.short)}</span>
             <span class="kc-sub">${s.code}</span>
           </button>
-        `)
+        `),
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールのカーソル⇔スクロールを一時切替します（スクロール時は減速・カーソル時は標準速度）。', 'While held, temporarily flips the left trackball between Cursor and Scroll (slow scroll / standard cursor speed).')}"><span class="kc-main">${L('L切替', 'L Mode')}</span><span class="kc-sub">L-BALL</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールのカーソル⇔スクロールを一時切替します（スクロール時は減速・カーソル時は標準速度）。', 'While held, temporarily flips the right trackball between Cursor and Scroll (slow scroll / standard cursor speed).')}"><span class="kc-main">${L('R切替', 'R Mode')}</span><span class="kc-sub">R-BALL</span></button>`
       ].join('');
     }
 

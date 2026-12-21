@@ -187,6 +187,8 @@ export function classifyBehaviorDetails(details) {
   if (name === 'bootloader') return 'bootloader';
   if (name === 'reset' || name === 'sys reset' || name === 'sys_reset') return 'sys_reset';
   if (name === 'studio unlock' || name === 'studio_unlock') return 'studio_unlock';
+  if (name === 'l-ball mode' || name === 'ball_mode_l') return 'ball_mode_l';
+  if (name === 'r-ball mode' || name === 'ball_mode_r') return 'ball_mode_r';
   return 'custom';
 }
 
@@ -234,6 +236,8 @@ export function deviceBindingToAppBinding(devBinding, behaviorCatalog, layers = 
     case 'bootloader': return { type: 'bootloader' };
     case 'sys_reset': return { type: 'sys_reset' };
     case 'studio_unlock': return { type: 'studio_unlock' };
+    case 'ball_mode_l': return { type: 'ball_mode_l' };
+    case 'ball_mode_r': return { type: 'ball_mode_r' };
     case 'kp':
       return { type: 'kp', key: hidUsageToKeycode(devBinding.param1) };
     case 'lt':
@@ -315,6 +319,8 @@ export function appBindingToDeviceBinding(binding, behaviorCatalog, layers = [])
     case 'bootloader':
     case 'sys_reset':
     case 'studio_unlock':
+    case 'ball_mode_l':
+    case 'ball_mode_r':
       return { behaviorId: beh.id, param1: 0, param2: 0 };
     case 'kp':
       return { behaviorId: beh.id, param1: keycodeToHidUsage(binding.key), param2: 0 };
