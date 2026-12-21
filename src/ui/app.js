@@ -2849,6 +2849,13 @@ export class StudioApp {
           ${this.renderDeviceDiffList()}
           ${mainBody}
         </main>
+        ${!this.device.connected && !this.device.connectModalOpen && !this.ui.importModalOpen ? `
+          <div class="disconnected-connect-overlay">
+            <button type="button" class="btn btn-primary disconnected-connect-btn" data-action="open-connect">
+              🔌 ${this.t('connectBtn')}
+            </button>
+          </div>
+        ` : ''}
         ${this.renderImportModal()}
         ${this.renderConnectModal()}
       </div>

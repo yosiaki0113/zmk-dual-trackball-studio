@@ -336,6 +336,33 @@ code {
   opacity: 0.78;
 }
 
+.disconnected-connect-overlay {
+  position: fixed;
+  top: var(--sticky-top-h, 110px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.disconnected-connect-btn {
+  pointer-events: auto;
+  padding: 14px 28px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 12px 32px rgba(0, 113, 227, 0.32), 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.disconnected-connect-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 16px 36px rgba(0, 113, 227, 0.38), 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
 /* Layer Strip (Apple Segmented Pills) */
 .layer-bar {
   display: flex;
