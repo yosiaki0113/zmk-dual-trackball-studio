@@ -8,6 +8,7 @@ import { ProtoReader, ProtoWriter } from './zmkProto.js';
 
 export const CUSTOM_SETTINGS_SUBSYSTEM_ID = 'cormoran_custom_settings';
 export const PYURON_LED_SUBSYSTEM_ID = 'pyuron_led';
+export const PYURON_DZ_SUBSYSTEM_ID = 'pyuron_dz';
 
 export const CS_WRITE_MODE = {
   MEMORY: 0,

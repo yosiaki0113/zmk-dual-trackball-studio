@@ -351,6 +351,15 @@ export class StudioApp {
         colors: [0, 1, 2, 3, 4, 5, 6, 7],
         dirty: false,
         saving: false
+      },
+      deadzone: {
+        supported: false,
+        csSubsystemIndex: null,
+        dzSubsystemIndex: null,
+        left: 0,
+        right: 0,
+        dirty: false,
+        saving: false
       }
     };
     this.fwRepo = {
@@ -1072,6 +1081,18 @@ export class StudioApp {
         this.device.layerLed.dirty = ledCfg.dirty;
       }
 
+      // 6. Runtime Trackball Deadzone (pyuron_dz via cormoran_custom_settings)
+      const dz = det.deadzone || { supported: false, csSubsystemIndex: null, dzSubsystemIndex: null };
+      this.device.deadzone.supported = dz.supported;
+      this.device.deadzone.csSubsystemIndex = dz.csSubsystemIndex;
+      this.device.deadzone.dzSubsystemIndex = dz.dzSubsystemIndex;
+      if (dz.supported && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
+        const dzCfg = await client.fetchDeadzoneConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex);
+        this.device.deadzone.left = dzCfg.left;
+        this.device.deadzone.right = dzCfg.right;
+        this.device.deadzone.dirty = dzCfg.dirty;
+      }
+
       this.saveLocal();
       this.savedBaseline = clone(this.config);
       this.render();
@@ -1082,6 +1103,49 @@ export class StudioApp {
 
   async loadRipFromDevice() {
     await this.loadCustomRuntimeSubsystems();
+  }
+
+  async updateDeadzone(side, rawValue) {
+    const dz = this.device.deadzone;
+    const val = Math.max(0, Math.min(200, Math.round(Number(rawValue) || 0)));
+    const key = side === 'left' ? 'dz_l' : 'dz_r';
+    dz[side] = val;
+    if (this.device.connected && dz.supported && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, key, val, CS_WRITE_MODE.MEMORY);
+        dz.dirty = true;
+        this.scheduleDeadzoneAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('デッドゾーンの変更に失敗しました', 'Failed to update deadzone'));
+      }
+    }
+    this.render();
+  }
+
+  scheduleDeadzoneAutoSave(delayMs = 800) {
+    clearTimeout(this.dzAutoSaveTimer);
+    this.dzAutoSaveTimer = setTimeout(() => this.saveDeadzoneToDevice(), delayMs);
+  }
+
+  async saveDeadzoneToDevice() {
+    const dz = this.device.deadzone;
+    if (!this.device.connected || !dz.supported || dz.csSubsystemIndex === null || dz.dzSubsystemIndex === null || !dz.dirty) return;
+    if (dz.saving) {
+      this.scheduleDeadzoneAutoSave();
+      return;
+    }
+    dz.saving = true;
+    dz.dirty = false;
+    this.render();
+    try {
+      await this.device.client.saveDeadzoneConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex);
+    } catch (err) {
+      dz.dirty = true;
+      this.showToast(err?.message || L('デッドゾーンの自動保存に失敗しました', 'Failed to auto-save deadzone'));
+    } finally {
+      dz.saving = false;
+      this.render();
+    }
   }
 
   async updateLayerLedMode(mode) {
@@ -1492,8 +1556,12 @@ export class StudioApp {
   async disconnectDevice() {
     clearTimeout(this.ripAutoSaveTimer);
     clearTimeout(this.ledAutoSaveTimer);
+    clearTimeout(this.dzAutoSaveTimer);
     if (this.device.layerLed?.dirty) {
       try { await this.saveLayerLedToDevice(); } catch (_) { /* best effort before disconnect */ }
+    }
+    if (this.device.deadzone?.dirty) {
+      try { await this.saveDeadzoneToDevice(); } catch (_) { /* best effort before disconnect */ }
     }
     clearTimeout(this.holdTapAutoSaveTimer);
     if (this.device.rtHoldTap?.pending) {
@@ -2398,8 +2466,24 @@ export class StudioApp {
                               </select>
                             </div>
                             <div class="field">
+                              <label class="field-label">${L('発動遅延 (ms)', 'Activation delay (ms)')}</label>
+                              <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}"
+                                     title="${L('ボールが動き始めてからオートマウスレイヤーが発動するまでの待ち時間。値を上げると一瞬触れただけの誤作動を防げます。', 'Delay before activating the auto mouse layer after movement starts. Higher values reduce accidental triggers.')}" />
+                            </div>
+                            <div class="field">
                               <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
                               <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
+                            </div>
+                            <div class="field">
+                              <label class="field-label">${L('デッドゾーン (カウント / 0=無効)', 'Deadzone (counts / 0=off)')}</label>
+                              <input type="number" min="0" max="200" step="1" class="num-input"
+                                     data-rip-dz="${isLeftBall ? 'left' : 'right'}"
+                                     value="${isLeftBall ? this.device.deadzone.left : this.device.deadzone.right}"
+                                     ${this.device.deadzone.supported ? '' : 'disabled'}
+                                     title="${this.device.deadzone.supported
+                                       ? L('指定カウント未満の微動を無視し、オートマウスレイヤーの誤作動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold to prevent accidental auto mouse layer activation (typical: 5-20).')
+                                       : L('デッドゾーン対応ファームウェアを書き込むと利用できます。', 'Available after flashing firmware with deadzone support.')}" />
+                              ${this.device.deadzone.supported ? '' : `<div class="muted" style="font-size:10.5px; margin-top:3px;">${L('※新ファームウェア書き込み後に有効', '* Available after flashing updated firmware')}</div>`}
                             </div>
                           </div>
                         ` : ''}
@@ -3478,11 +3562,23 @@ export class StudioApp {
         this.updateRipField(id, { setTempLayerLayer: { id, layer, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerLayer: layer });
       });
     });
+    qAll('[data-rip-aml-act]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripAmlAct);
+        const activationDelayMs = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0)));
+        this.updateRipField(id, { setTempLayerActivationDelay: { id, activationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerActivationDelayMs: activationDelayMs });
+      });
+    });
     qAll('[data-rip-aml-deact]').forEach((el) => {
       el.addEventListener('change', (e) => {
         const id = Number(el.dataset.ripAmlDeact);
         const deactivationDelayMs = Math.max(50, Number(e.target.value) || 500);
         this.updateRipField(id, { setTempLayerDeactivationDelay: { id, deactivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerDeactivationDelayMs: deactivationDelayMs });
+      });
+    });
+    qAll('[data-rip-dz]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        this.updateDeadzone(el.dataset.ripDz, e.target.value);
       });
     });
 

@@ -34,6 +34,7 @@ import {
 import {
   CS_WRITE_MODE,
   CUSTOM_SETTINGS_SUBSYSTEM_ID,
+  PYURON_DZ_SUBSYSTEM_ID,
   PYURON_LED_SUBSYSTEM_ID,
   decodeCustomSettingsResponse,
   encodeCustomSettingsRequest
@@ -493,6 +494,7 @@ export class ZmkStudioClient {
     const holdtap = find(RT_HOLDTAP_SUBSYSTEM_ID);
     const customSettings = find(CUSTOM_SETTINGS_SUBSYSTEM_ID);
     const pyuronLed = find(PYURON_LED_SUBSYSTEM_ID);
+    const pyuronDz = find(PYURON_DZ_SUBSYSTEM_ID);
     return {
       rip: { supported: Boolean(rip), subsystemIndex: rip ? rip.index : null },
       combos: { supported: Boolean(combos), subsystemIndex: combos ? combos.index : null },
@@ -502,6 +504,11 @@ export class ZmkStudioClient {
         supported: Boolean(customSettings && pyuronLed),
         csSubsystemIndex: customSettings ? customSettings.index : null,
         ledSubsystemIndex: pyuronLed ? pyuronLed.index : null
+      },
+      deadzone: {
+        supported: Boolean(customSettings && pyuronDz),
+        csSubsystemIndex: customSettings ? customSettings.index : null,
+        dzSubsystemIndex: pyuronDz ? pyuronDz.index : null
       },
       allSubsystems: subsystems
     };
@@ -735,6 +742,37 @@ export class ZmkStudioClient {
     return await this.callCustomSettings(csSubsystemIndex, {
       resetSettings: { scope: { customSubsystemIndex: ledSubsystemIndex } }
     }, 10000);
+  }
+
+  async fetchDeadzoneConfig(csSubsystemIndex, dzSubsystemIndex) {
+    const getOne = async (key) => {
+      const res = await this.callCustomSettings(csSubsystemIndex, {
+        getSetting: { setting: { customSubsystemIndex: dzSubsystemIndex, key } }
+      }, 4000);
+      return res.getSetting?.setting || null;
+    };
+    const [leftS, rightS] = await Promise.all([getOne('dz_l'), getOne('dz_r')]);
+    return {
+      left: Math.max(0, Math.min(200, Number(leftS?.value?.int32Value ?? 0))),
+      right: Math.max(0, Math.min(200, Number(rightS?.value?.int32Value ?? 0))),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue)
+    };
+  }
+
+  async writeDeadzoneSetting(csSubsystemIndex, dzSubsystemIndex, key, value, mode = CS_WRITE_MODE.MEMORY) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: dzSubsystemIndex, key },
+        value: { int32Value: Math.max(0, Math.min(200, Math.round(Number(value) || 0))) },
+        mode
+      }
+    }, 6000);
+  }
+
+  async saveDeadzoneConfig(csSubsystemIndex, dzSubsystemIndex) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      saveSettings: { scope: { customSubsystemIndex: dzSubsystemIndex } }
+    }, 15000);
   }
 
   async resetRtHoldTap(subsystemIndex, slot) {
