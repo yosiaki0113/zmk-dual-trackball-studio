@@ -73,10 +73,14 @@ code {
 }
 
 /* Frosted Translucent Apple Header */
-.app-header {
+/* Header + tab row stay pinned to the top while the page scrolls */
+.sticky-top {
   position: sticky;
   top: 0;
   z-index: 40;
+}
+
+.app-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -243,6 +247,28 @@ code {
 .nav-tabs {
   display: flex;
   gap: 8px;
+}
+
+.nav-center {
+  display: flex;
+  justify-content: center;
+}
+
+.nav-center:empty {
+  display: none;
+}
+
+.nav-save-btn {
+  padding: 8px 30px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(30, 130, 76, 0.25);
+}
+
+.nav-save-btn:disabled {
+  box-shadow: none;
 }
 
 .nav-tab {
@@ -1193,6 +1219,17 @@ input[type="checkbox"] {
 @media (min-width: 1101px) {
   .nav-bar { flex-wrap: nowrap; }
   .nav-tabs { flex-shrink: 0; }
+  /* brand | save button (centered) | header controls */
+  .app-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .app-header > .header-controls { justify-self: end; }
+  .nav-center:empty { display: block; }
+}
+
+@media (max-width: 1100px) {
+  .nav-center { order: 3; flex-basis: 100%; }
 }
 
 .device-diff-list {
@@ -1793,7 +1830,7 @@ input[type="checkbox"] {
 
 .slot-sidebar {
   position: sticky;
-  top: 16px;
+  top: calc(var(--sticky-top-h, 0px) + 16px);
   padding: 16px;
 }
 
@@ -2041,6 +2078,10 @@ input[type="checkbox"] {
   font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 6px;
+}
+
+.led-pop-mode-select {
+  width: 100%;
 }
 
 .led-pop-modes {

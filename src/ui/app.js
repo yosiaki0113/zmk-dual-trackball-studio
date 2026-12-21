@@ -106,7 +106,7 @@ const I18N = {
     simTitle: '動作テストパッド (ドラッグして挙動を確認)',
     includeTrackballsInKeymap: '.keymap にトラックボール設定 (input-listener) を含める',
     connectBtn: 'キーボード接続',
-    saveToKeyboard: '変更をキーボードに保存'
+    saveToKeyboard: 'キーボードに保存'
   },
   en: {
     appTitle: 'ZMK Dual-Trackball Studio',
@@ -140,7 +140,7 @@ const I18N = {
     simTitle: 'Interactive Test Pad (drag to test sensitivity & scroll)',
     includeTrackballsInKeymap: 'Include trackball input-listener nodes in .keymap',
     connectBtn: 'Connect Keyboard',
-    saveToKeyboard: 'Save Changes to Keyboard'
+    saveToKeyboard: 'Save to Keyboard'
   }
 };
 
@@ -351,7 +351,7 @@ export class StudioApp {
         supported: false,
         csSubsystemIndex: null,
         ledSubsystemIndex: null,
-        mode: 1,
+        mode: 2,
         blinkMs: 250,
         colors: [0, 1, 2, 3, 4, 5, 6, 7],
         dirty: false,
@@ -1218,6 +1218,8 @@ export class StudioApp {
       ll.blinkMs = ledCfg.blinkMs;
       ll.colors = ledCfg.colors;
       ll.dirty = false;
+      // The tool's default lighting mode is always-on, whatever the firmware default is.
+      if (ll.mode !== 2) await this.updateLayerLedMode(2);
       this.showToast(L('レイヤーLED設定を初期値に戻しました', 'Layer LED settings reset to defaults'));
       this.render();
     } catch (err) {
@@ -1657,10 +1659,9 @@ export class StudioApp {
         ${c.isOff ? '×' : (curColor === c.id ? '✓' : '')}
       </button>
     `).join('');
-    const modeButtons = LAYER_LED_MODES.map((m) => `
-      <button type="button" class="rip-mode-btn ${ll.mode === m.value ? 'active' : ''}" data-led-mode="${m.value}">
-        ${escapeHtml(L(m.label, m.labelEn || m.label))}
-      </button>
+    // Always-on first: it is the default.
+    const modeOptions = [...LAYER_LED_MODES].sort((a, b) => b.value - a.value).map((m) => `
+      <option value="${m.value}" ${ll.mode === m.value ? 'selected' : ''}>${escapeHtml(L(m.label, m.labelEn || m.label))}</option>
     `).join('');
     const status = !isLive
       ? `<span class="led-pop-status muted">${this.device.connected ? L('LEDライブ設定に未対応のファームウェアです', 'Firmware has no live LED settings') : L('未接続（接続後に実機へ反映）', 'Not connected (applies once connected)')}</span>`
@@ -1680,7 +1681,7 @@ export class StudioApp {
           <div class="led-swatch-row">${swatches}</div>
           <div class="led-pop-divider"></div>
           <div class="led-pop-label">${L('点灯モード（全レイヤー共通）', 'Lighting mode (all layers)')}</div>
-          <div class="rip-mode-seg led-pop-modes">${modeButtons}</div>
+          <select class="select-input led-pop-mode-select" data-led-mode-select>${modeOptions}</select>
           ${ll.mode === 1 ? `
             <label class="led-pop-blink">
               <span>${L('切替時の点滅時間', 'Blink time on switch')}</span>
@@ -1704,13 +1705,7 @@ export class StudioApp {
       { id: 'mt', label: L('&mt 修飾長押し', '&mt Mod-tap') },
       { id: 'mo', label: L('&mo 一時レイヤー', '&mo Momentary layer') },
       { id: 'to', label: L('&to レイヤー切替', '&to Switch layer') },
-      { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') },
-      { id: 'mkp', label: L('&mkp マウスボタン', '&mkp Mouse button') },
-      { id: 'msc', label: L('&msc スクロール', '&msc Scroll') },
-      { id: 'bt', label: '&bt Bluetooth' },
-      { id: 'macro', label: L('&macro マクロ', '&macro Macro') },
-      { id: 'trans', label: L('&trans 透過 (▽)', '&trans Transparent (▽)') },
-      { id: 'none', label: L('&none 無効 (✕)', '&none None (✕)') }
+      { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') }
     ];
 
     const layerSelectHtml = (curLayer) => `
@@ -2638,7 +2633,7 @@ export class StudioApp {
               ? `<span style="color:var(--amber); font-weight:600; font-size:12px;">${L('🔒 ロック中 — キーボードの', '🔒 Locked — press the')} <code>&amp;studio_unlock</code> ${L('キーを押してください', 'key on the keyboard')}</span>`
               : hasKeymapChanges
                 ? `<button type="button" class="device-bar-diff-toggle" data-action="toggle-diff-list" title="${this.device.showDiffList ? L('変更一覧を隠す', 'Hide changes') : L('変更箇所を確認', 'Show changes')}">${L(`未保存の変更 ${diffs.totalChanges} 件`, `${diffs.totalChanges} unsaved changes`)} ${this.device.showDiffList ? '▴' : '▾'}</button>`
-                : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 実機キーマップ同期済み', '✓ Keymap synced with keyboard')}</span>`
+                : ''
             }
             ${hasNonKeymapChanges
               ? `<span class="pill" style="border-color:var(--amber); color:var(--amber);">${L(`トラックボール/コンボ等 変更 ${secDiff.totalNonKeymapChanges} 件`, `${secDiff.totalNonKeymapChanges} trackball/combo changes`)}</span>`
@@ -2647,11 +2642,6 @@ export class StudioApp {
           </div>
         <div class="device-bar-actions">
           ${isUnlocked ? `
-            <button type="button" class="btn btn-sm" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
-            <button type="button" class="btn btn-sm" data-action="discard-device" ${!hasKeymapChanges ? 'disabled' : ''}>${L('↩ 実機変更破棄', '↩ Discard keyboard changes')}</button>
-            <button type="button" class="btn btn-sm btn-success" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
-              ${this.device.saving ? L('保存中…', 'Saving…') : `💾 ${this.t('saveToKeyboard')}`}
-            </button>
           ` : `
             <button type="button" class="btn btn-sm btn-primary" data-action="check-unlock">${L('🔓 ロック状態を再確認', '🔓 Check lock again')}</button>
           `}
@@ -2660,6 +2650,33 @@ export class StudioApp {
           ` : ''}
           <button type="button" class="btn btn-sm btn-danger" data-action="disconnect-device">${L('切断', 'Disconnect')}</button>
         </div>
+      </div>
+    `;
+  }
+
+  // Publish the pinned header + tab row height as --sticky-top-h so other
+  // sticky panels (slot sidebars) sit below it instead of under it.
+  trackStickyTopHeight() {
+    const el = this.root.querySelector('[data-sticky-top]');
+    if (!el) return;
+    const apply = () => document.documentElement.style.setProperty('--sticky-top-h', `${el.offsetHeight}px`);
+    apply();
+    if (typeof ResizeObserver === 'undefined') return;
+    if (this._stickyObserver) this._stickyObserver.disconnect();
+    this._stickyObserver = new ResizeObserver(apply);
+    this._stickyObserver.observe(el);
+  }
+
+  // Big save button in the middle of the title row (header) (only while connected and unlocked).
+  renderNavSaveButton() {
+    if (!this.device.connected || this.device.lockState !== LOCK_STATE.UNLOCKED) return '<div class="nav-center"></div>';
+    const diffs = computeKeymapDiff(this.config.layers, this.device.snapshotLayers);
+    const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
+    return `
+      <div class="nav-center">
+        <button type="button" class="btn btn-success nav-save-btn" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
+          ${this.device.saving ? L('保存中…', 'Saving…') : `💾 ${this.t('saveToKeyboard')}`}
+        </button>
       </div>
     `;
   }
@@ -2811,7 +2828,7 @@ export class StudioApp {
             <strong>${L('接続後の手順:', 'After connecting:')}</strong><br/>
             ${L('1. キーボードがロック中の場合は、キーボード上の', '1. If the keyboard is locked, press the')} <code>&amp;studio_unlock</code> ${L('キーを押します。<br/>', 'key on the keyboard.<br/>')}
             ${L('2. 実機内の設定が自動で読み込まれ、変更したキーはブルーのドットで強調表示されます。', '2. The keyboard\'s settings load automatically, and keys you change are marked with a blue dot.')}<br/>
-            ${L('3. 編集後、上部の <strong>「変更をキーボードに保存」</strong> を押すとFlashに永続保存されます。', '3. When you are done, press <strong>"Save Changes to Keyboard"</strong> at the top to save them to flash.')}
+            ${L('3. 編集後、上部の <strong>「キーボードに保存」</strong> を押すとFlashに永続保存されます。', '3. When you are done, press <strong>"Save to Keyboard"</strong> at the top to save them to flash.')}
           </div>
         </div>
       </div>
@@ -2868,6 +2885,7 @@ export class StudioApp {
 
     this.root.innerHTML = `
       <div class="app-shell">
+        <div class="sticky-top" data-sticky-top>
         <header class="app-header">
           <div class="brand">
             <div class="brand-icon">40</div>
@@ -2876,6 +2894,7 @@ export class StudioApp {
               <div class="brand-sub">${this.t('appSub')}</div>
             </div>
           </div>
+          ${this.renderNavSaveButton()}
           <div class="header-controls">
             <button type="button" class="btn" data-action="undo" ${this.undoStack.length === 0 ? 'disabled' : ''}>↶ ${this.t('undo')}</button>
             <button type="button" class="btn" data-action="redo" ${this.redoStack.length === 0 ? 'disabled' : ''}>↷ ${this.t('redo')}</button>
@@ -2912,6 +2931,7 @@ export class StudioApp {
           </div>
           ${this.renderDeviceBar()}
         </nav>
+        </div>
 
         <main class="main-content">
           ${this.renderDeviceDiffList()}
@@ -2924,6 +2944,7 @@ export class StudioApp {
 
     this.attachEventHandlers();
     this.renderToastOnly();
+    this.trackStickyTopHeight();
 
     if (!this.typingTest) this.typingTest = new TypingTest(this);
     const ttHost = this.root.querySelector('[data-tt-host]');
@@ -3021,10 +3042,8 @@ export class StudioApp {
     });
 
     // Layer LED live controls
-    qAll('[data-led-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.updateLayerLedMode(Number(btn.dataset.ledMode));
-      });
+    q('[data-led-mode-select]')?.addEventListener('change', (e) => {
+      this.updateLayerLedMode(Number(e.target.value));
     });
     q('[data-led-blink-ms]')?.addEventListener('change', (e) => {
       this.updateLayerLedBlinkMs(Number(e.target.value));
