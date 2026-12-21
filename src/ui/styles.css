@@ -328,6 +328,12 @@ code {
   max-width: 1380px;
   width: 100%;
   margin: 0 auto;
+  transition: filter 0.2s ease, opacity 0.2s ease;
+}
+
+.main-content.is-disconnected {
+  filter: blur(3px) saturate(0.75);
+  opacity: 0.78;
 }
 
 /* Layer Strip (Apple Segmented Pills) */

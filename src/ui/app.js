@@ -2845,7 +2845,7 @@ export class StudioApp {
         </nav>
         </div>
 
-        <main class="main-content">
+        <main class="main-content ${this.device.connected ? '' : 'is-disconnected'}">
           ${this.renderDeviceDiffList()}
           ${mainBody}
         </main>
