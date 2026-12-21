@@ -2466,9 +2466,9 @@ export class StudioApp {
                               </select>
                             </div>
                             <div class="field">
-                              <label class="field-label">${L('発動遅延 (ms)', 'Activation delay (ms)')}</label>
+                              <label class="field-label">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
                               <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}"
-                                     title="${L('ボールが動き始めてからオートマウスレイヤーが発動するまでの待ち時間。値を上げると一瞬触れただけの誤作動を防げます。', 'Delay before activating the auto mouse layer after movement starts. Higher values reduce accidental triggers.')}" />
+                                     title="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。静止状態からの誤作動防止は「デッドゾーン」で設定します。', 'Blocks auto mouse layer activation for this many ms after a key press (prevents triggers while typing). Use Deadzone to ignore nudges while idle.')}" />
                             </div>
                             <div class="field">
                               <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
