@@ -156,6 +156,8 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+const USB_CABLE_ICON = `<svg class="usb-cable-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="2" width="7" height="5" rx="0.8"/><line x1="10.8" y1="4.5" x2="10.8" y2="4.55"/><line x1="13.2" y1="4.5" x2="13.2" y2="4.55"/><rect x="7" y="7" width="10" height="6.5" rx="1.8"/><path d="M10 13.5v2h4v-2"/><path d="M12 15.5v2.5a3 3 0 0 0 6 0v-1"/></svg>`;
+
 const MOD_WRAP_INFO = {
   LC: { prefix: 'C+', cls: 'ctrl' },
   LS: { prefix: 'S+', cls: 'shift' },
@@ -2281,7 +2283,7 @@ export class StudioApp {
           </div>
           <div class="row-gap">
             ${!this.device.connected
-              ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-connect">${L('🔌 キーボードに接続', '🔌 Connect keyboard')}</button>`
+              ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-connect">${USB_CABLE_ICON}${L('キーボードに接続', 'Connect keyboard')}</button>`
               : `<button type="button" class="btn btn-sm" data-action="rip-reload">${L('🔄 再検出', '🔄 Detect again')}</button>`}
           </div>
         </div>
@@ -2302,7 +2304,7 @@ export class StudioApp {
             : L(`キーボードを USB で接続すると、実機の${what}を読み込んでリアルタイムに編集・保存できます。`, `Connect the keyboard over USB to load its ${what} and edit them live.`)}
         </p>
         ${!this.device.connected
-          ? `<button type="button" class="btn btn-primary" data-action="open-connect">${L('🔌 キーボードに接続', '🔌 Connect keyboard')}</button>`
+          ? `<button type="button" class="btn btn-primary" data-action="open-connect">${USB_CABLE_ICON}${L('キーボードに接続', 'Connect keyboard')}</button>`
           : `<button type="button" class="btn" data-action="rip-reload">${L('🔄 再検出', '🔄 Detect again')}</button>`}
       </div>
     `;
@@ -2716,7 +2718,7 @@ export class StudioApp {
       <div class="modal-backdrop" data-modal-backdrop>
         <div class="modal-card">
           <div class="panel-title">
-            <span>${L('🔌 キーボードに接続 (ZMK Studio RPC)', '🔌 Connect keyboard (ZMK Studio RPC)')}</span>
+            <span class="row-gap">${USB_CABLE_ICON}${L('キーボードに接続 (ZMK Studio RPC)', 'Connect keyboard (ZMK Studio RPC)')}</span>
             <button type="button" class="btn btn-sm" data-action="close-connect">✕</button>
           </div>
           <p class="muted">
@@ -2730,7 +2732,7 @@ export class StudioApp {
           ` : ''}
           <div class="connect-option-grid">
             <button type="button" class="connect-card" data-action="connect-serial" ${!hasSerial || busy ? 'disabled' : ''}>
-              <strong>${L('🔌 USBケーブル接続 (Web Serial)', '🔌 USB cable (Web Serial)')}</strong>
+              <strong class="row-gap">${USB_CABLE_ICON}${L('USBケーブル接続 (Web Serial)', 'USB cable (Web Serial)')}</strong>
               <span class="muted">${L('USBでPCに繋いでいる場合（マスター側を接続）', 'When connected to the PC by USB (connect the central half)')}</span>
               <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
             </button>
@@ -2848,7 +2850,7 @@ export class StudioApp {
         ${!this.device.connected && !this.device.connectModalOpen && !this.ui.importModalOpen ? `
           <div class="disconnected-connect-overlay">
             <button type="button" class="btn btn-primary disconnected-connect-btn" data-action="open-connect">
-              🔌 ${this.t('connectBtn')}
+              ${USB_CABLE_ICON}${this.t('connectBtn')}
             </button>
           </div>
         ` : ''}

@@ -364,6 +364,14 @@ code {
   box-shadow: 0 24px 56px rgba(0, 113, 227, 0.42), 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
+.usb-cable-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
 /* Layer Strip (Apple Segmented Pills) */
 .layer-bar {
   display: flex;
