@@ -1264,6 +1264,50 @@ export class StudioApp {
     }
   }
 
+  async toggleRtComboEnabled(comboId) {
+    const combo = (this.config.combos || []).find((x) => x.id === comboId);
+    if (!combo) return;
+    const prevEnabled = combo.enabled !== false;
+    const nextEnabled = !prevEnabled;
+    this.commitChange((c) => {
+      const target = c.combos.find((x) => x.id === comboId);
+      if (target) target.enabled = nextEnabled;
+    });
+
+    const client = this.device.client;
+    const subIdx = this.device.rtCombos.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null || combo.rtIndex === undefined) return;
+
+    this.device.rtCombos.saving = true;
+    this.render();
+    try {
+      let layerMask = 0;
+      if (!nextEnabled) {
+        layerMask = RT_COMBO_DISABLED_LAYER_MASK;
+      } else if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+        for (const lIdx of combo.layers) {
+          if (lIdx >= 0 && lIdx < 31) layerMask = (layerMask | ((1 << lIdx) >>> 0)) >>> 0;
+        }
+      }
+      await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
+      this.savedBaseline = clone(this.config);
+      this.showToast(
+        nextEnabled
+          ? L(`コンボ #${combo.rtIndex} を有効にしました（即時保存）`, `Enabled combo #${combo.rtIndex} (saved)`)
+          : L(`コンボ #${combo.rtIndex} を無効にしました（即時保存）`, `Disabled combo #${combo.rtIndex} (saved)`)
+      );
+    } catch (err) {
+      this.commitChange((c) => {
+        const target = c.combos.find((x) => x.id === comboId);
+        if (target) target.enabled = prevEnabled;
+      });
+      this.showToast(err?.message || L('コンボの有効切替の保存に失敗しました', 'Failed to save combo toggle'));
+    } finally {
+      this.device.rtCombos.saving = false;
+      this.render();
+    }
+  }
+
   async resetRtComboOnDevice(combo) {
     const client = this.device.client;
     const subIdx = this.device.rtCombos.subsystemIndex;
@@ -2355,15 +2399,10 @@ export class StudioApp {
                   <button type="button"
                           class="slot-toggle-btn ${isEnabled ? 'is-on' : 'is-off'}"
                           data-toggle-combo-enabled="${c.id}"
-                          title="${isEnabled ? L('有効（クリックで無効化）', 'Enabled (click to disable)') : L('無効（クリックで有効化）', 'Disabled (click to enable)')}"
-                          aria-pressed="${isEnabled ? 'true' : 'false'}">
-                    <span class="dot"></span>
-                  </button>
-                  <button type="button"
-                          class="btn btn-sm btn-success slot-save-btn"
-                          data-save-combo-id="${c.id}"
+                          title="${isEnabled ? L('有効（クリックで無効化して即時保存）', 'Enabled (click to disable & save)') : L('無効（クリックで有効化して即時保存）', 'Disabled (click to enable & save)')}"
+                          aria-pressed="${isEnabled ? 'true' : 'false'}"
                           ${this.device.rtCombos.saving ? 'disabled' : ''}>
-                    ${this.device.rtCombos.saving ? L('…', '…') : L('保存', 'Save')}
+                    <span class="dot"></span>
                   </button>
                 </div>
               `;
@@ -2374,7 +2413,12 @@ export class StudioApp {
           ${activeCombo ? `
             <div class="panel-title">
               <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
-              <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
+              <div class="row-gap">
+                <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
+                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-combo" ${this.device.rtCombos.saving ? 'disabled' : ''}>
+                  ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
+                </button>
+              </div>
             </div>
 
             <div class="field" style="max-width:220px;">
@@ -3540,19 +3584,7 @@ export class StudioApp {
     qAll('[data-toggle-combo-enabled]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const id = btn.dataset.toggleComboEnabled;
-        this.commitChange((c) => {
-          const combo = c.combos.find((x) => x.id === id);
-          if (combo) combo.enabled = combo.enabled === false;
-        });
-      });
-    });
-    qAll('[data-save-combo-id]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.saveComboId;
-        const combo = (this.config.combos || []).find((x) => x.id === id);
-        if (combo) this.saveRtComboToDevice(combo);
+        this.toggleRtComboEnabled(btn.dataset.toggleComboEnabled);
       });
     });
     qAll('[data-action="rt-save-combo"]').forEach((btn) => {
