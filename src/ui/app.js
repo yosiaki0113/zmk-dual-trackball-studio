@@ -1572,7 +1572,7 @@ export class StudioApp {
     const isSelected = this.ui.selection.kind === 'key' && this.ui.selection.index === keyDef.id;
     const isTrans = binding.type === 'trans';
     const isDirty = this.isKeyDirty(this.ui.activeLayer, keyDef.id);
-    const hasCombo = (this.config.combos || []).some((c) => (c.positions || []).includes(keyDef.id));
+    const hasCombo = (this.config.combos || []).some((c) => c.enabled !== false && (c.positions || []).includes(keyDef.id));
 
     return `
       <button type="button"
@@ -1634,6 +1634,7 @@ export class StudioApp {
             <span class="pill"><span class="dot" style="background: var(--amber);"></span> ${L('コンボ登録キー', 'Combo keys')}</span>
           </div>
           <div class="row-gap">
+            ${this.device.connected ? `<button type="button" class="btn btn-sm" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>` : ''}
             <label class="muted">${this.t('ballPlacement')}:</label>
             <select class="select-input" data-action="ball-placement">
               <option value="bottom-gap" ${placement === 'bottom-gap' ? 'selected' : ''}>${this.t('bottomGap')}</option>
@@ -2194,9 +2195,6 @@ export class StudioApp {
                 ? `<span style="color:var(--cyan); font-weight:600; font-size:12px;">${L('保存中…', 'Saving…')}</span>`
                 : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 変更は自動で保存されます', '✓ Changes are saved automatically')}</span>`
               }
-            </div>
-            <div class="row-gap">
-              <button type="button" class="btn btn-sm" data-action="rip-reload">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
             </div>
           </div>
 
