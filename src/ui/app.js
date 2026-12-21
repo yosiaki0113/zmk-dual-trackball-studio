@@ -2344,14 +2344,28 @@ export class StudioApp {
                 .map((p) => getBindingDisplay(this.config.layers[0]?.bindings?.[p], this.config.layers, osLayout).tap || `#${p}`)
                 .join(' + ');
               return `
-                <button type="button" class="slot-item ${activeCombo?.id === c.id ? 'active' : ''} ${!isEnabled ? 'is-off' : ''}" data-select-combo="${c.id}">
-                  <span class="slot-num">${c.rtIndex}</span>
-                  <span class="slot-main">
-                    <span class="slot-keys">${escapeHtml(posLabel || c.name)}</span>
-                    <span class="slot-out">→ ${escapeHtml(cd.tap || formatBindingZmk(c.binding))}</span>
-                  </span>
-                  <span class="dot" style="background:${isEnabled ? 'var(--emerald)' : '#9ca3af'}"></span>
-                </button>
+                <div class="slot-item slot-combo-row ${activeCombo?.id === c.id ? 'active' : ''} ${!isEnabled ? 'is-off' : ''}">
+                  <button type="button" class="slot-select-btn" data-select-combo="${c.id}">
+                    <span class="slot-num">${c.rtIndex}</span>
+                    <span class="slot-main">
+                      <span class="slot-keys">${escapeHtml(posLabel || c.name)}</span>
+                      <span class="slot-out">→ ${escapeHtml(cd.tap || formatBindingZmk(c.binding))}</span>
+                    </span>
+                  </button>
+                  <button type="button"
+                          class="slot-toggle-btn ${isEnabled ? 'is-on' : 'is-off'}"
+                          data-toggle-combo-enabled="${c.id}"
+                          title="${isEnabled ? L('有効（クリックで無効化）', 'Enabled (click to disable)') : L('無効（クリックで有効化）', 'Disabled (click to enable)')}"
+                          aria-pressed="${isEnabled ? 'true' : 'false'}">
+                    <span class="dot"></span>
+                  </button>
+                  <button type="button"
+                          class="btn btn-sm btn-success slot-save-btn"
+                          data-save-combo-id="${c.id}"
+                          ${this.device.rtCombos.saving ? 'disabled' : ''}>
+                    ${this.device.rtCombos.saving ? L('…', '…') : L('保存', 'Save')}
+                  </button>
+                </div>
               `;
             }).join('')}
           </div>
@@ -2360,35 +2374,12 @@ export class StudioApp {
           ${activeCombo ? `
             <div class="panel-title">
               <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
-            </div>
-            <div class="editor-toolbar">
-              <div class="row-gap">
-                <label class="checkbox-row">
-                  <input type="checkbox" data-combo-enabled ${activeCombo.enabled !== false ? 'checked' : ''} />
-                  <strong>${L('このコンボを有効にする', 'Enable this combo')}</strong>
-                </label>
-                <label class="checkbox-row" style="margin-left:8px;">
-                  <input type="checkbox" data-combo-slow-release ${activeCombo.slowRelease ? 'checked' : ''} />
-                  <span>Slow Release</span>
-                </label>
-              </div>
-              <div class="row-gap">
-                <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
-                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-combo" ${this.device.rtCombos.saving ? 'disabled' : ''}>
-                  ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('💾 実機Flashへ即時保存', '💾 Save to keyboard flash now')}
-                </button>
-              </div>
+              <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
             </div>
 
-            <div class="tb-grid-2">
-              <div class="field">
-                <label class="field-label">${L('タイムアウト (ms)', 'Timeout (ms)')}</label>
-                <input type="number" min="15" max="300" class="num-input" data-combo-prop="timeoutMs" value="${activeCombo.timeoutMs}" />
-              </div>
-              <div class="field">
-                <label class="field-label">${L('Prior Idle (ms, -1=無効)', 'Prior idle (ms, -1 = off)')}</label>
-                <input type="number" min="-1" max="400" class="num-input" data-combo-prop="requirePriorIdleMs" value="${activeCombo.requirePriorIdleMs ?? -1}" />
-              </div>
+            <div class="field" style="max-width:220px;">
+              <label class="field-label">${L('タイムアウト (ms)', 'Timeout (ms)')}</label>
+              <input type="number" min="15" max="300" class="num-input" data-combo-prop="timeoutMs" value="${activeCombo.timeoutMs}" />
             </div>
 
             <div class="field">
@@ -2871,7 +2862,6 @@ export class StudioApp {
         ${this.renderLayerBar()}
         ${this.renderKeyboardStage()}
         ${this.renderKeyInspector()}
-        ${this.renderHoldTapPanel()}
       `;
     } else if (this.ui.activeTab === 'combos') {
       mainBody = this.renderCombosTab();
@@ -3545,6 +3535,24 @@ export class StudioApp {
       this.commitChange((c) => {
         const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
         if (combo) combo.slowRelease = slow;
+      });
+    });
+    qAll('[data-toggle-combo-enabled]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.toggleComboEnabled;
+        this.commitChange((c) => {
+          const combo = c.combos.find((x) => x.id === id);
+          if (combo) combo.enabled = combo.enabled === false;
+        });
+      });
+    });
+    qAll('[data-save-combo-id]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.saveComboId;
+        const combo = (this.config.combos || []).find((x) => x.id === id);
+        if (combo) this.saveRtComboToDevice(combo);
       });
     });
     qAll('[data-action="rt-save-combo"]').forEach((btn) => {
