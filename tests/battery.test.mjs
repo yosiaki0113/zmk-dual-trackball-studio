@@ -22,3 +22,12 @@ test('classifyBatteryLevels treats an unreported peripheral (0) as unknown and o
   );
   assert.deepEqual(classifyBatteryLevels([]), { central: null, peripherals: [] });
 });
+
+test('decodePyuronBatteryPayload reads the pyuron_batt RPC payload', async () => {
+  const { decodePyuronBatteryPayload } = await import('../src/device/zmkStudioClient.js');
+  const entries = decodePyuronBatteryPayload(new Uint8Array([1, 91, 1, 47]));
+  assert.deepEqual(classifyBatteryLevels(entries), { central: 91, peripherals: [47] });
+  assert.deepEqual(classifyBatteryLevels(decodePyuronBatteryPayload(new Uint8Array([1, 80, 1, 0]))), { central: 80, peripherals: [null] });
+  assert.equal(decodePyuronBatteryPayload(new Uint8Array([2, 1, 0])), null);
+  assert.equal(decodePyuronBatteryPayload(new Uint8Array([])), null);
+});

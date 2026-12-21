@@ -56,6 +56,24 @@ export const BATTERY_SERVICE_UUID = 0x180f;
 export const BATTERY_LEVEL_CHAR_UUID = 0x2a19;
 const CUD_DESCRIPTOR_UUID = 0x2901;
 const BATTERY_POLL_MS = 60000;
+// Firmware add-on (zmk-config src/battery_studio_rpc.c) that answers battery
+// levels over Studio RPC, so they can be read over USB too.
+export const PYURON_BATT_SUBSYSTEM_ID = 'pyuron_batt';
+const RPC_BATTERY_POLL_MS = 30000;
+
+/**
+ * Decodes the "pyuron_batt" payload: [version=1, central %, n, peripheral 0 %, ...]
+ * into level entries for classifyBatteryLevels. Returns null for unknown formats.
+ */
+export function decodePyuronBatteryPayload(bytes) {
+  if (!bytes || bytes.length < 3 || bytes[0] !== 1) return null;
+  const entries = [{ label: '', level: bytes[1] }];
+  const n = bytes[2];
+  for (let i = 0; i < n && 3 + i < bytes.length; i++) {
+    entries.push({ label: `Peripheral ${i}`, level: bytes[3 + i] });
+  }
+  return entries;
+}
 
 /**
  * Sorts battery level readings ({ label, level } in GATT order) into the
@@ -273,6 +291,7 @@ export class ZmkStudioClient {
         if (!closed) {
           this.connected = false;
           this._rejectAllPending(L('キーボードとのUSB接続が切断されました。', 'The USB connection to the keyboard was lost.'));
+          this._stopBatteryMonitor();
           this.onDisconnect();
         }
       }
@@ -355,6 +374,7 @@ export class ZmkStudioClient {
       } catch {}
       this.connected = false;
       this._rejectAllPending(reason);
+      this._stopBatteryMonitor();
       this.onDisconnect();
     });
 
@@ -525,7 +545,9 @@ export class ZmkStudioClient {
    * reads do not compete with that traffic.
    */
   async startBatteryMonitor() {
-    if (!this.connected || !this._bleDevice || this._batteryStop) return;
+    if (!this.connected || this._batteryStop) return;
+    if (await this._startRpcBatteryMonitor()) return;
+    if (!this._bleDevice) return;
     const dev = this._bleDevice;
     let services;
     try {
@@ -601,6 +623,34 @@ export class ZmkStudioClient {
         // polling still covers this level
       }
     }
+  }
+
+  // Works on every transport when the firmware has the "pyuron_batt" subsystem.
+  async _startRpcBatteryMonitor() {
+    const subsystems = await this.listCustomSubsystems();
+    const sub = subsystems.find((x) => x.identifier === PYURON_BATT_SUBSYSTEM_ID);
+    if (!sub) return false;
+    const readOnce = async () => {
+      const bytes = await this.callCustomSubsystem(sub.index, new Uint8Array([1]), 3000);
+      const entries = decodePyuronBatteryPayload(bytes);
+      if (!entries) throw new Error('unknown battery payload');
+      this.batteryError = '';
+      this._setBatteryEntries(entries);
+    };
+    try {
+      await readOnce();
+    } catch {
+      return false;
+    }
+    let stopped = false;
+    const timer = setInterval(() => {
+      if (!stopped && this.connected) readOnce().catch(() => {});
+    }, RPC_BATTERY_POLL_MS);
+    this._batteryStop = () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    return true;
   }
 
   _stopBatteryMonitor() {

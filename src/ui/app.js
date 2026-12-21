@@ -2664,13 +2664,13 @@ export class StudioApp {
     `;
   }
 
-  // Battery levels of both halves. Pyuron's right half is the split central
-  // (its own level); peripheral 0 is the left half.
+  // Battery levels of both halves, over Bluetooth (Battery Service) or any
+  // transport when the firmware has the "pyuron_batt" RPC. Pyuron's right half
+  // is the split central (its own level); peripheral 0 is the left half.
   renderBatteryPill() {
-    if (this.device.transportType !== 'ble') return '';
     const b = this.device.battery;
     if (!b) {
-      if (this.device.batteryError === 'permission') {
+      if (this.device.transportType === 'ble' && this.device.batteryError === 'permission') {
         return `<span class="pill battery-pill battery-unknown" title="${L('このページには電池残量を読む許可がまだありません。ブラウザのサイト設定でこのキーボードのBluetooth許可を一度削除し、Bluetooth接続をやり直すと読めるようになります。', 'This page is not yet allowed to read the battery level. Remove this keyboard from the site\'s Bluetooth permissions in the browser settings, then connect over Bluetooth again.')}">🔋 —</span>`;
       }
       return '';
