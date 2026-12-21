@@ -1517,12 +1517,14 @@ export class StudioApp {
     const eff = getEffectiveTrackballMode(ball, this.ui.activeLayer);
     const isSelected = this.ui.selection.kind === 'trackball' && this.ui.selection.side === side;
 
+    const orbClass = !ball.enabled ? 'mode-disabled' : side === 'left' ? 'mode-scroll' : 'mode-cursor';
+
     return `
       <div class="trackball-slot ${variant} ${isSelected ? 'selected' : ''} ${!ball.enabled ? 'disabled' : ''}"
            data-select-ball="${side}"
            style="${extraStyle}"
            title="${side === 'left' ? this.t('leftBall') : this.t('rightBall')}">
-        <div class="trackball-orb mode-${eff.mode}"></div>
+        <div class="trackball-orb ${orbClass}"></div>
         <div class="trackball-label">${side === 'left' ? 'L-BALL' : 'R-BALL'}</div>
       </div>
     `;
@@ -2176,11 +2178,12 @@ export class StudioApp {
             : `<div class="rip-card-grid">
                 ${procs.map((p) => {
                   const speedPct = scaleToPercent(p.scaleMultiplier, p.scaleDivisor);
+                  const isLeftBall = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0);
                   return `
                     <div class="rip-card">
                       <div class="tb-card-header">
                         <div class="row-gap">
-                          <div class="trackball-orb ${p.xyToScrollEnabled ? 'mode-scroll' : 'mode-cursor'}" style="width:26px;height:26px;margin:0;"></div>
+                          <div class="trackball-orb ${isLeftBall ? 'mode-scroll' : 'mode-cursor'}" style="width:26px;height:26px;margin:0;"></div>
                           <strong>#${p.id}: ${escapeHtml(p.name || `Processor ${p.id}`)}</strong>
                           <span class="pill">${speedPct}%</span>
                         </div>
