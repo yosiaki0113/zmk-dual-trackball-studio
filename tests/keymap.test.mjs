@@ -7,8 +7,10 @@ import {
   getBindingDisplay,
   getKeyLabel,
   getPickerKeycodes,
+  isPickerKeycodeActive,
   normalizeKeycode,
-  searchPickerKeycodes
+  searchPickerKeycodes,
+  splitModWrappers
 } from '../src/keymap/keycodes.js';
 import { createStandardPreset, createScreenshotBasePreset } from '../src/keymap/presets.js';
 import { generateZmkConf, generateZmkKeymap } from '../src/keymap/zmkGenerator.js';
@@ -140,4 +142,36 @@ test('JIS Japanese keyboard layout is default and maps symbols & IME keys accura
   const searchHenkan = searchPickerKeycodes('変換', 'jis');
   assert.ok(searchHenkan.some((k) => k.code === 'INT4'));
   assert.ok(searchHenkan.some((k) => k.code === 'INT5'));
+});
+
+test('isPickerKeycodeActive keeps base key highlighted across all Shift/Ctrl/Alt/Win combinations', () => {
+  const alphaItems = getPickerKeycodes('alpha', 'jis');
+  const navItems = getPickerKeycodes('nav', 'jis');
+  const jisSymbols = getPickerKeycodes('symbol', 'jis');
+
+  // Every combination of Ctrl/Shift/Alt/Win (single or nested) highlights the base letter
+  const combos = [
+    'O',
+    'LC(O)', 'LS(O)', 'LA(O)', 'LG(O)',
+    'LC(LS(O))', 'LC(LA(O))', 'LC(LG(O))', 'LS(LA(O))', 'LS(LG(O))', 'LA(LG(O))',
+    'LC(LS(LA(O)))', 'LC(LS(LG(O)))', 'LC(LA(LG(O)))', 'LS(LA(LG(O)))',
+    'LC(LS(LA(LG(O))))',
+    'RC(RS(RA(RG(O))))'
+  ];
+  for (const key of combos) {
+    assert.equal(isPickerKeycodeActive(key, 'O', alphaItems), true, `expected ${key} to highlight O`);
+    assert.equal(isPickerKeycodeActive(key, 'A', alphaItems), false, `expected ${key} not to highlight A`);
+  }
+
+  // Aliased keycodes still highlight their canonical picker button
+  assert.equal(isPickerKeycodeActive('LC(LS(ENTER))', 'RET', navItems), true);
+
+  // Explicit shifted JIS symbols (LS(INT3) = "|", LS(INT1) = "_") match only the shifted item
+  assert.deepEqual(splitModWrappers('LC(LS(INT3))'), { mods: ['LC', 'LS'], base: 'INT3' });
+  assert.equal(isPickerKeycodeActive('LS(INT3)', 'LS(INT3)', jisSymbols), true);
+  assert.equal(isPickerKeycodeActive('LS(INT3)', 'INT3', jisSymbols), false);
+  assert.equal(isPickerKeycodeActive('LC(LS(INT3))', 'LS(INT3)', jisSymbols), true);
+  assert.equal(isPickerKeycodeActive('LC(LS(INT3))', 'INT3', jisSymbols), false);
+  assert.equal(isPickerKeycodeActive('LC(INT3)', 'INT3', jisSymbols), true);
+  assert.equal(isPickerKeycodeActive('LC(INT3)', 'LS(INT3)', jisSymbols), false);
 });

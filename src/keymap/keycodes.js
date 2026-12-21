@@ -421,6 +421,43 @@ export function normalizeKeycode(code) {
   return ZMK_ALIASES[trimmed] || trimmed;
 }
 
+// "LC(LS(R))" -> { mods: ['LC', 'LS'], base: 'R' }
+export function splitModWrappers(key) {
+  const mods = [];
+  let base = String(key || '').trim();
+  let m;
+  while ((m = /^([LR][CSAG])\((.+)\)$/.exec(base))) {
+    if (!mods.includes(m[1])) mods.push(m[1]);
+    base = m[2].trim();
+  }
+  return { mods, base };
+}
+
+/**
+ * Checks whether a picker button matches the active binding keycode.
+ * Unwraps any combination of LC/LS/LA/LG/RC/RS/RA/RG so the base key stays
+ * highlighted when toggling Ctrl/Shift/Alt/Win, while preferring explicit
+ * shifted items (e.g. JIS `LS(INT3)` "|" over `INT3` "¥") when present.
+ */
+export function isPickerKeycodeActive(bindingKey, itemCode, items = []) {
+  const curKey = String(bindingKey || '').trim();
+  if (!curKey || !itemCode) return false;
+  if (curKey === itemCode) return true;
+
+  const { mods, base } = splitModWrappers(curKey);
+  const normBase = normalizeKeycode(base);
+  const hasShift = mods.includes('LS') || mods.includes('RS');
+
+  if (hasShift) {
+    const shiftedCode = `LS(${normBase})`;
+    if (items.some((it) => it.code === shiftedCode)) {
+      return itemCode === shiftedCode;
+    }
+  }
+
+  return normalizeKeycode(itemCode) === normBase;
+}
+
 export function getKeyLabel(rawCode, osLayout = 'jis') {
   if (!rawCode) return '';
   const trimmed = rawCode.trim();

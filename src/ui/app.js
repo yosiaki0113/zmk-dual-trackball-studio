@@ -12,7 +12,9 @@ import {
   formatBindingZmk,
   getBindingDisplay,
   getKeyLabel,
-  getPickerKeycodes
+  getPickerKeycodes,
+  isPickerKeycodeActive,
+  splitModWrappers
 } from '../keymap/keycodes.js';
 import { createStandardPreset } from '../keymap/presets.js';
 import { generateZmkConf, generateZmkKeymap } from '../keymap/zmkGenerator.js';
@@ -242,18 +244,6 @@ function loadSavedConfig() {
 }
 
 const MOD_WRAP_ORDER = ['LC', 'LS', 'LA', 'LG', 'RC', 'RS', 'RA', 'RG'];
-
-// "LC(LS(R))" -> { mods: ['LC', 'LS'], base: 'R' }
-function splitModWrappers(key) {
-  const mods = [];
-  let base = String(key || '');
-  let m;
-  while ((m = /^([LR][CSAG])\((.+)\)$/.exec(base))) {
-    if (!mods.includes(m[1])) mods.push(m[1]);
-    base = m[2];
-  }
-  return { mods, base };
-}
 
 // Rebuilds the key with modifiers nested in a fixed order (Ctrl, Shift, Alt, Win).
 function buildModWrappers(mods, base) {
@@ -1973,12 +1963,10 @@ export class StudioApp {
     }
 
     const items = getPickerKeycodes(cat, osLayout);
+    const isKeyBehavior = binding.type === 'kp' || binding.type === 'lt' || binding.type === 'mt';
 
     return items.map((item) => {
-      const curKey = String(binding.key || '');
-      const strippedNonShift = curKey.replace(/^(?:(?:LC|LA|LG|RC|RA|RG)\()+/, '').replace(/\)+$/, '');
-      const isKeyBehavior = binding.type === 'kp' || binding.type === 'lt' || binding.type === 'mt';
-      const isActive = isKeyBehavior && (curKey === item.code || strippedNonShift === item.code);
+      const isActive = isKeyBehavior && isPickerKeycodeActive(binding.key, item.code, items);
       return `
         <button type="button" class="keycode-btn ${isActive ? 'active' : ''}" data-pick-kp="${escapeHtml(item.code)}" data-scope="${scope}" title="${escapeHtml(item.hint)}">
           <span class="kc-main">${escapeHtml(item.main)}</span>
