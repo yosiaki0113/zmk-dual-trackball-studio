@@ -541,17 +541,23 @@ export class StudioApp {
   }
 
   assignKeycodeForScope(scope, zmkKeycode) {
+    const cur = this.getBindingForScope(scope);
+    const preserveMods = scope === 'macro' || (cur && (cur.type === 'kp' || cur.type === 'lt'));
+    const curMods = preserveMods ? splitModWrappers(cur?.key || '').mods : [];
+    const { mods: pickedMods, base: pickedBase } = splitModWrappers(zmkKeycode);
+    const mergedMods = Array.from(new Set([...curMods, ...pickedMods]));
+    const nextKey = mergedMods.length > 0 ? buildModWrappers(mergedMods, pickedBase) : zmkKeycode;
+
     if (scope === 'macro') {
-      this.setBindingForScope('macro', { type: 'kp', key: zmkKeycode });
+      this.setBindingForScope('macro', { type: 'kp', key: nextKey });
       return;
     }
-    const cur = this.getBindingForScope(scope);
     if (cur && cur.type === 'lt') {
-      this.setBindingForScope(scope, { type: 'lt', layer: cur.layer ?? 1, key: zmkKeycode });
+      this.setBindingForScope(scope, { type: 'lt', layer: cur.layer ?? 1, key: nextKey });
     } else if (cur && cur.type === 'mt') {
       this.setBindingForScope(scope, { type: 'mt', mod: cur.mod || 'LCTRL', key: zmkKeycode });
     } else {
-      this.setBindingForScope(scope, { type: 'kp', key: zmkKeycode });
+      this.setBindingForScope(scope, { type: 'kp', key: nextKey });
     }
   }
 
