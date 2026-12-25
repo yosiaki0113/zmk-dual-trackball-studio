@@ -2965,14 +2965,18 @@ export class StudioApp {
     (b.peripherals || []).forEach((lvl, i) => parts.push({ name: sideName(i), level: lvl }));
     if (b.central !== null && b.central !== undefined) parts.push({ name: L('右', 'R'), level: b.central });
     if (parts.length === 0) return '';
-    const known = parts.filter((p) => p.level !== null && p.level !== undefined).map((p) => p.level);
-    const low = known.length > 0 ? Math.min(...known) : null;
-    const tone = low === null ? 'battery-unknown' : low <= 15 ? 'battery-low' : low <= 30 ? 'battery-mid' : 'battery-ok';
-    const text = parts
-      .map((p) => `${p.name} ${p.level === null || p.level === undefined ? '—' : `${p.level}%`}`)
-      .join(' · ');
+
     const title = L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
-    return `<span class="pill battery-pill ${tone}" title="${title}">🔋 ${escapeHtml(text)}</span>`;
+
+    return parts.map((p) => {
+      const hasLvl = p.level !== null && p.level !== undefined;
+      const pct = hasLvl ? Math.max(0, Math.min(100, Math.round(Number(p.level)))) : null;
+      const tone = pct === null ? 'battery-unknown' : pct <= 20 ? 'battery-low' : pct <= 50 ? 'battery-mid' : 'battery-ok';
+      const fillW = pct === null ? 0 : Math.max(pct > 0 ? 1.4 : 0, (pct / 100) * 14.1);
+      const icon = `<svg class="battery-icon" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="2" width="18.5" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="20.5" y="4.8" width="2.2" height="4.4" rx="1" fill="currentColor"/>${fillW > 0 ? `<rect x="3.2" y="4.2" width="${fillW.toFixed(1)}" height="5.6" rx="1" fill="currentColor"/>` : ''}</svg>`;
+      const label = `${p.name} ${pct === null ? '—' : `${pct}%`}`;
+      return `<span class="pill battery-pill ${tone}" title="${title}">${icon}<span>${escapeHtml(label)}</span></span>`;
+    }).join('');
   }
 
   // The device bar sits in the tab row; the optional change list opens below it in the page body.

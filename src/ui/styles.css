@@ -1383,6 +1383,15 @@ input[type="checkbox"] {
 
 .battery-pill {
   font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+
+.battery-icon {
+  width: 20px;
+  height: 12px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .battery-pill.battery-ok {
@@ -1390,13 +1399,13 @@ input[type="checkbox"] {
 }
 
 .battery-pill.battery-mid {
-  color: var(--amber);
-  border-color: var(--amber);
+  color: #e67e00;
+  border-color: rgba(230, 126, 0, 0.45);
 }
 
 .battery-pill.battery-low {
-  color: var(--rose);
-  border-color: var(--rose);
+  color: #e53935;
+  border-color: rgba(229, 57, 53, 0.45);
 }
 
 .battery-pill.battery-unknown {
