@@ -859,13 +859,13 @@ export class StudioApp {
       stage.classList.remove('just-connected');
       void stage.offsetWidth;
       stage.classList.add('just-connected');
-      setTimeout(() => stage.classList.remove('just-connected'), 1500);
+      setTimeout(() => stage.classList.remove('just-connected'), 800);
     }
 
     this.connectFxTimer = setTimeout(() => {
       el.classList.add('is-leaving');
-      setTimeout(() => el.remove(), 350);
-    }, 1500);
+      setTimeout(() => el.remove(), 220);
+    }, 650);
   }
 
   async loadFromDevice() {
