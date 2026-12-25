@@ -812,6 +812,7 @@ export class StudioApp {
       } else {
         this.showToast(L('接続しました（キーボードの &studio_unlock でロック解除してください）', 'Connected (press &studio_unlock on the keyboard to unlock)'));
       }
+      this.triggerConnectSuccessEffect(this.device.name || label);
       // Battery reads start after the settings load so they don't slow it down.
       client.startBatteryMonitor().catch(() => {});
     } catch (err) {
@@ -827,6 +828,44 @@ export class StudioApp {
       this.device.connecting = false;
       this.render();
     }
+  }
+
+  triggerConnectSuccessEffect(deviceName) {
+    if (typeof document === 'undefined') return;
+    clearTimeout(this.connectFxTimer);
+    document.querySelectorAll('.connect-success-fx').forEach((el) => el.remove());
+
+    const el = document.createElement('div');
+    el.className = 'connect-success-fx';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `
+      <div class="connect-fx-card">
+        <div class="connect-fx-icon-wrap">
+          <span class="connect-fx-ring"></span>
+          <span class="connect-fx-ring connect-fx-ring-2"></span>
+          <svg class="connect-fx-check" viewBox="0 0 52 52" fill="none">
+            <circle class="connect-fx-circle" cx="26" cy="26" r="24" stroke="currentColor" stroke-width="3" />
+            <path class="connect-fx-tick" d="M15 27.5L22.5 35L37 19" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="connect-fx-title">${L('接続しました', 'Connected')}</div>
+        <div class="connect-fx-sub">${escapeHtml(deviceName || 'ZMK Keyboard')}</div>
+      </div>
+    `;
+    document.body.appendChild(el);
+
+    const stage = this.root?.querySelector('.keyboard-stage');
+    if (stage) {
+      stage.classList.remove('just-connected');
+      void stage.offsetWidth;
+      stage.classList.add('just-connected');
+      setTimeout(() => stage.classList.remove('just-connected'), 1500);
+    }
+
+    this.connectFxTimer = setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 350);
+    }, 1500);
   }
 
   async loadFromDevice() {

@@ -372,6 +372,126 @@ code {
   vertical-align: middle;
 }
 
+/* Connection success celebration effect */
+.connect-success-fx {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1100;
+  animation: connectFxFadeIn 0.22s ease-out both;
+}
+
+.connect-success-fx.is-leaving {
+  animation: connectFxFadeOut 0.34s ease-in forwards;
+}
+
+.connect-fx-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 44px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(30, 130, 76, 0.24);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: connectFxPop 0.42s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.connect-fx-icon-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--emerald, #1e824c);
+}
+
+.connect-fx-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid rgba(30, 130, 76, 0.45);
+  animation: connectFxPulse 0.95s ease-out forwards;
+}
+
+.connect-fx-ring-2 {
+  animation-delay: 0.16s;
+  border-color: rgba(0, 113, 227, 0.32);
+}
+
+.connect-fx-check {
+  width: 60px;
+  height: 60px;
+  background: rgba(30, 130, 76, 0.1);
+  border-radius: 50%;
+}
+
+.connect-fx-circle {
+  stroke-dasharray: 152;
+  stroke-dashoffset: 152;
+  animation: connectFxDraw 0.45s ease-out 0.05s forwards;
+}
+
+.connect-fx-tick {
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: connectFxDraw 0.35s ease-out 0.32s forwards;
+}
+
+.connect-fx-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.connect-fx-sub {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--emerald, #1e824c);
+}
+
+.keyboard-stage.just-connected {
+  animation: stageConnectGlow 1.4s ease-out;
+}
+
+@keyframes connectFxFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes connectFxFadeOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.95); }
+}
+
+@keyframes connectFxPop {
+  from { opacity: 0; transform: scale(0.84) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes connectFxPulse {
+  from { transform: scale(0.88); opacity: 0.9; }
+  to { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes connectFxDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes stageConnectGlow {
+  0% { box-shadow: 0 0 0 0 rgba(30, 130, 76, 0.38), var(--shadow-card); }
+  40% { box-shadow: 0 0 0 8px rgba(30, 130, 76, 0.16), var(--shadow-card); }
+  100% { box-shadow: 0 0 0 0 rgba(30, 130, 76, 0), var(--shadow-card); }
+}
+
 /* Layer Strip (Apple Segmented Pills) */
 .layer-bar {
   display: flex;
