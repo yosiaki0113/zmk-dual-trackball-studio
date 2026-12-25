@@ -3111,7 +3111,7 @@ export class StudioApp {
           </div>
         </header>
 
-        <nav class="nav-bar">
+        <nav class="nav-bar ${this.device.connected ? '' : 'is-disconnected'}" ${this.device.connected ? '' : 'inert aria-disabled="true"'}>
           <div class="nav-tabs">
             <button type="button" class="nav-tab ${this.ui.activeTab === 'keymap' ? 'active' : ''}" data-goto-tab="keymap">${this.t('tabKeymap')}</button>
             <button type="button" class="nav-tab ${this.ui.activeTab === 'combos' ? 'active' : ''}" data-goto-tab="combos">${this.t('tabCombos')}</button>

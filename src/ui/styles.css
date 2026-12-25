@@ -331,7 +331,8 @@ code {
   transition: filter 0.2s ease, opacity 0.2s ease;
 }
 
-.main-content.is-disconnected {
+.main-content.is-disconnected,
+.nav-bar.is-disconnected {
   filter: blur(3px) saturate(0.75);
   opacity: 0.78;
   pointer-events: none;
