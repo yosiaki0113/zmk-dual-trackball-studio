@@ -334,6 +334,8 @@ code {
 .main-content.is-disconnected {
   filter: blur(3px) saturate(0.75);
   opacity: 0.78;
+  pointer-events: none;
+  user-select: none;
 }
 
 .disconnected-connect-overlay {

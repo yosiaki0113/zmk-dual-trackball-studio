@@ -3123,7 +3123,7 @@ export class StudioApp {
         </nav>
         </div>
 
-        <main class="main-content ${this.device.connected ? '' : 'is-disconnected'}">
+        <main class="main-content ${this.device.connected ? '' : 'is-disconnected'}" ${this.device.connected ? '' : 'inert aria-disabled="true"'}>
           ${this.renderDeviceDiffList()}
           ${mainBody}
         </main>
