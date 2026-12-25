@@ -267,8 +267,34 @@ code {
   box-shadow: 0 2px 10px rgba(30, 130, 76, 0.25);
 }
 
+.nav-save-btn:not(:disabled) {
+  animation: navSavePrompt 2.6s ease-in-out infinite;
+}
+
+.nav-save-btn:not(:disabled):hover {
+  animation-play-state: paused;
+}
+
 .nav-save-btn:disabled {
   box-shadow: none;
+  animation: none;
+}
+
+@keyframes navSavePrompt {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 2px 10px rgba(30, 130, 76, 0.24), 0 0 0 0 rgba(30, 130, 76, 0.28);
+  }
+  50% {
+    transform: scale(1.018);
+    box-shadow: 0 4px 14px rgba(30, 130, 76, 0.34), 0 0 0 6px rgba(30, 130, 76, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-save-btn:not(:disabled) {
+    animation: none;
+  }
 }
 
 .nav-tab {
