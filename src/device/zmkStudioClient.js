@@ -157,6 +157,7 @@ export class ZmkStudioClient {
     this.onNotification = callbacks.onNotification || (() => {});
     this.onDisconnect = callbacks.onDisconnect || (() => {});
     this.onBattery = callbacks.onBattery || (() => {});
+    this._internalNotifListeners = new Set();
 
     // { central, peripherals[] } in percent, or null until a level is read.
     this.battery = null;
@@ -325,6 +326,9 @@ export class ZmkStudioClient {
         continue;
       }
       if (decoded.notification) {
+        for (const fn of this._internalNotifListeners) {
+          try { fn(decoded.notification); } catch { /* ignore internal listener error */ }
+        }
         this.onNotification(decoded.notification);
       }
       if (decoded.requestResponse) {
@@ -565,6 +569,53 @@ export class ZmkStudioClient {
         break;
       }
     }
+
+    // Workaround for upstream cormoran_rip: handle_get_input_processor omits
+    // xy_to_scroll_enabled and xy_swap_enabled, whereas list_input_processors
+    // emits InputProcessorChangedNotification via input_processor_listener with
+    // all persistent fields populated (the true mode when no key is pressed).
+    if (processors.length > 0) {
+      const byId = new Map(processors.map((p) => [p.id, p]));
+      const seen = new Set();
+      let resolveDone;
+      const donePromise = new Promise((resolve) => { resolveDone = resolve; });
+      const listener = (notif) => {
+        const cn = notif?.custom?.customNotification;
+        if (!cn || cn.subsystemIndex !== subsystemIndex) return;
+        try {
+          const ripNotif = decodeRipNotification(cn.payload);
+          const proc = ripNotif.inputProcessorChanged?.processor;
+          if (!proc) return;
+          if (byId.has(proc.id)) {
+            Object.assign(byId.get(proc.id), proc);
+          } else {
+            byId.set(proc.id, proc);
+            processors.push(proc);
+          }
+          seen.add(proc.id);
+          if (seen.size >= byId.size) resolveDone();
+        } catch {
+          // ignore malformed custom notification
+        }
+      };
+
+      this._internalNotifListeners.add(listener);
+      let timer = null;
+      try {
+        await this.callRip(subsystemIndex, { listInputProcessors: {} }, 3000);
+        await Promise.race([
+          donePromise,
+          new Promise((resolve) => { timer = setTimeout(resolve, 800); })
+        ]);
+      } catch {
+        // Fallback to getInputProcessor results if listInputProcessors fails
+      } finally {
+        if (timer) clearTimeout(timer);
+        this._internalNotifListeners.delete(listener);
+      }
+      processors.sort((a, b) => a.id - b.id);
+    }
+
     return processors;
   }
 

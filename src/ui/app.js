@@ -1051,6 +1051,11 @@ export class StudioApp {
       if (det.rip.supported && det.rip.subsystemIndex !== null) {
         this.device.rip.processors = await client.fetchRipProcessors(det.rip.subsystemIndex);
         this.device.rip.dirty = false;
+        for (const p of this.device.rip.processors) {
+          const isLeft = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0);
+          const side = isLeft ? 'left' : 'right';
+          this.ui.ripBallTab[side] = p.xyToScrollEnabled ? 'scroll' : 'cursor';
+        }
       } else {
         this.device.rip.processors = [];
         this.device.rip.dirty = false;
