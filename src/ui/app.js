@@ -3329,26 +3329,43 @@ export class StudioApp {
   }
 
   // Battery levels of both halves via the firmware's "pyuron_batt" Studio RPC.
-  // Pyuron's right half is the split central (its own level); peripheral 0 is the left half.
+  // Pyuron's right half is the split central (its own level, USB-powered while connected here);
+  // peripheral 0 is the left half (wireless BLE split).
   renderBatteryPill() {
     const b = this.device.battery;
     if (!b) return '';
     const parts = [];
     const sideName = (i) => (i === 0 ? L('左', 'L') : `P${i + 1}`);
-    (b.peripherals || []).forEach((lvl, i) => parts.push({ name: sideName(i), level: lvl }));
-    if (b.central !== null && b.central !== undefined) parts.push({ name: L('右', 'R'), level: b.central });
+    (b.peripherals || []).forEach((lvl, i) => parts.push({
+      name: sideName(i),
+      level: lvl,
+      charging: Boolean(b.peripheralsCharging?.[i])
+    }));
+    if (b.central !== null && b.central !== undefined) {
+      parts.push({
+        name: L('右', 'R'),
+        level: b.central,
+        charging: b.centralCharging !== undefined ? Boolean(b.centralCharging) : this.device.connected
+      });
+    }
     if (parts.length === 0) return '';
-
-    const title = L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
 
     return parts.map((p) => {
       const hasLvl = p.level !== null && p.level !== undefined;
       const pct = hasLvl ? Math.max(0, Math.min(100, Math.round(Number(p.level)))) : null;
-      const tone = pct === null ? 'battery-unknown' : pct <= 20 ? 'battery-low' : pct <= 50 ? 'battery-mid' : 'battery-ok';
+      const isCharging = Boolean(p.charging);
+      const tone = isCharging
+        ? 'battery-charging'
+        : pct === null ? 'battery-unknown' : pct <= 20 ? 'battery-low' : pct <= 50 ? 'battery-mid' : 'battery-ok';
       const fillW = pct === null ? 0 : Math.max(pct > 0 ? 1.4 : 0, (pct / 100) * 14.1);
-      const icon = `<svg class="battery-icon" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="2" width="18.5" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="20.5" y="4.8" width="2.2" height="4.4" rx="1" fill="currentColor"/>${fillW > 0 ? `<rect x="3.2" y="4.2" width="${fillW.toFixed(1)}" height="5.6" rx="1" fill="currentColor"/>` : ''}</svg>`;
+      const icon = isCharging
+        ? `<svg class="battery-icon battery-icon-charging" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="2" width="18.5" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="20.5" y="4.8" width="2.2" height="4.4" rx="1" fill="currentColor"/>${fillW > 0 ? `<rect x="3.2" y="4.2" width="${fillW.toFixed(1)}" height="5.6" rx="1" fill="currentColor" opacity="0.32"/>` : ''}<path d="M11.6 0.8L6.8 7.5h3.5L9.1 13.2l5.2-6.8h-3.5l0.8-5.6z" fill="currentColor" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round" paint-order="stroke"/></svg>`
+        : `<svg class="battery-icon" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="2" width="18.5" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="20.5" y="4.8" width="2.2" height="4.4" rx="1" fill="currentColor"/>${fillW > 0 ? `<rect x="3.2" y="4.2" width="${fillW.toFixed(1)}" height="5.6" rx="1" fill="currentColor"/>` : ''}</svg>`;
       const label = `${p.name} ${pct === null ? '—' : `${pct}%`}`;
-      return `<span class="pill battery-pill ${tone}" title="${title}">${icon}<span>${escapeHtml(label)}</span></span>`;
+      const title = isCharging
+        ? L(`${p.name}: 充電中（USB接続）`, `${p.name}: Charging (USB)`)
+        : L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
+      return `<span class="pill battery-pill ${tone}" title="${escapeHtml(title)}">${icon}<span>${escapeHtml(label)}</span></span>`;
     }).join('');
   }
 

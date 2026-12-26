@@ -1439,6 +1439,16 @@ input[type="checkbox"] {
   color: var(--emerald);
 }
 
+.battery-pill.battery-charging {
+  color: var(--emerald);
+  background: rgba(52, 199, 89, 0.1);
+  border-color: rgba(52, 199, 89, 0.45);
+}
+
+.battery-icon-charging {
+  overflow: visible;
+}
+
 .battery-pill.battery-mid {
   color: #e67e00;
   border-color: rgba(230, 126, 0, 0.45);
