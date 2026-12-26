@@ -281,7 +281,7 @@ export class StudioApp {
       editingMacroId: this.config.macros?.[0]?.id || null,
       editingMacroStepIdx: null,
       ripBallTab: { left: 'scroll', right: 'cursor' },
-      editingGesture: null, // { side: 'left' | 'right', dir: 0..5 }
+      editingGesture: null, // { side: 'left' | 'right', dir: 0..7 }
       includeTrackballsInKeymap: true,
       exportView: 'keymap', // 'keymap' | 'conf'
       importModalOpen: false,
@@ -1406,7 +1406,7 @@ export class StudioApp {
 
   async updateTrackballGesture(side, dirIdx, hidUsage) {
     const gs = this.device.gestures;
-    if (!gs[side] || dirIdx < 0 || dirIdx >= 6) return;
+    if (!gs[side] || dirIdx < 0 || dirIdx >= GESTURE_DIRECTIONS.length) return;
     gs[side][dirIdx] = (Number(hidUsage) || 0) >>> 0;
     if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
       try {
