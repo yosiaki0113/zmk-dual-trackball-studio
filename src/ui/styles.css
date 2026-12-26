@@ -657,6 +657,11 @@ code {
   color: var(--text-muted);
 }
 
+.keycap.is-trans:not(.selected) .keycap-tap,
+.keycap.is-trans:not(.selected) .keycap-hold {
+  opacity: 0.55;
+}
+
 .keycap.is-trans.selected {
   background: var(--accent);
   border-style: solid;

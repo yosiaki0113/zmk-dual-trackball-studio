@@ -1931,23 +1931,31 @@ export class StudioApp {
   renderKeycap(keyDef) {
     const layer = this.config.layers[this.ui.activeLayer];
     const binding = layer?.bindings?.[keyDef.id] || { type: 'trans' };
-    const disp = getBindingDisplay(binding, this.config.layers, this.config.meta?.osLayout || 'jis');
+    const osLayout = this.config.meta?.osLayout || 'jis';
     const isSelected = this.ui.selection.kind === 'key' && this.ui.selection.index === keyDef.id;
     const isTrans = binding.type === 'trans';
+    const baseBinding = isTrans && this.ui.activeLayer > 0
+      ? this.config.layers[0]?.bindings?.[keyDef.id]
+      : null;
+    const effectiveBinding = baseBinding && baseBinding.type !== 'trans' ? baseBinding : binding;
+    const disp = getBindingDisplay(effectiveBinding, this.config.layers, osLayout);
     const isDirty = this.isKeyDirty(this.ui.activeLayer, keyDef.id);
     const hasCombo = (this.config.combos || []).some((c) => c.enabled !== false && (c.positions || []).includes(keyDef.id));
+    const transNote = baseBinding && baseBinding.type !== 'trans'
+      ? ` (→ ${formatBindingZmk(baseBinding)})`
+      : '';
 
     return `
       <button type="button"
               class="keycap ${isSelected ? 'selected' : ''} ${isTrans ? 'is-trans' : ''} ${isDirty ? 'is-dirty' : ''}"
               data-select-key="${keyDef.id}"
               style="grid-column: ${keyDef.col + 1}; grid-row: ${keyDef.row + 1};"
-              title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
+              title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${escapeHtml(transNote)}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
         <span class="keycap-idx">${keyDef.id}</span>
         ${hasCombo ? '<span class="keycap-combo-dot" title="Combo"></span>' : ''}
         ${isDirty ? `<span class="keycap-dirty-dot" title="${L('未保存の変更', 'Unsaved change')}"></span>` : ''}
-        <span class="keycap-tap">${['kp', 'lt', 'mt'].includes(binding.type) && binding.key
-          ? renderModColoredLabel(binding.key, this.config.meta?.osLayout || 'jis')
+        <span class="keycap-tap">${['kp', 'lt', 'mt'].includes(effectiveBinding.type) && effectiveBinding.key
+          ? renderModColoredLabel(effectiveBinding.key, osLayout)
           : escapeHtml(disp.tap)}</span>
         ${disp.hold ? `<span class="keycap-hold badge-${disp.badge}">${escapeHtml(disp.hold)}</span>` : ''}
       </button>
