@@ -30,4 +30,20 @@ test('decodePyuronBatteryPayload reads the pyuron_batt RPC payload', async () =>
   assert.deepEqual(classifyBatteryLevels(decodePyuronBatteryPayload(new Uint8Array([1, 80, 1, 0]))), { central: 80, peripherals: [null] });
   assert.equal(decodePyuronBatteryPayload(new Uint8Array([2, 1, 0])), null);
   assert.equal(decodePyuronBatteryPayload(new Uint8Array([])), null);
+
+  // Extended 5-byte payload with hardware charging bitmask (bit 0 = central, bit 1 = peripheral 0)
+  const bothChg = decodePyuronBatteryPayload(new Uint8Array([1, 88, 1, 52, 0b11]));
+  assert.deepEqual(classifyBatteryLevels(bothChg), {
+    central: 88,
+    peripherals: [52],
+    centralCharging: true,
+    peripheralsCharging: [true]
+  });
+  const leftOnlyChg = decodePyuronBatteryPayload(new Uint8Array([1, 100, 1, 45, 0b10]));
+  assert.deepEqual(classifyBatteryLevels(leftOnlyChg), {
+    central: 100,
+    peripherals: [45],
+    centralCharging: false,
+    peripheralsCharging: [true]
+  });
 });

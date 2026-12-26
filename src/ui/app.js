@@ -3393,7 +3393,7 @@ export class StudioApp {
         : `<svg class="battery-icon" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="2" width="18.5" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="20.5" y="4.8" width="2.2" height="4.4" rx="1" fill="currentColor"/>${fillW > 0 ? `<rect x="3.2" y="4.2" width="${fillW.toFixed(1)}" height="5.6" rx="1" fill="currentColor"/>` : ''}</svg>`;
       const label = `${p.name} ${pct === null ? '—' : `${pct}%`}`;
       const title = isCharging
-        ? L(`${p.name}: 充電中（USB接続）`, `${p.name}: Charging (USB)`)
+        ? L(`${p.name}: 充電中`, `${p.name}: Charging`)
         : L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
       return `<span class="pill battery-pill ${tone}" title="${escapeHtml(title)}">${icon}<span>${escapeHtml(label)}</span></span>`;
     }).join('');

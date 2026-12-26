@@ -56,50 +56,72 @@ import { KEY_COUNT } from '../keymap/layout.js';
 // Firmware add-on (zmk-config src/battery_studio_rpc.c) that answers battery
 // levels over Studio RPC over USB.
 export const PYURON_BATT_SUBSYSTEM_ID = 'pyuron_batt';
-const RPC_BATTERY_POLL_MS = 30000;
+const RPC_BATTERY_POLL_MS = 10000;
 
 /**
- * Decodes the "pyuron_batt" payload: [version=1, central %, n, peripheral 0 %, ...]
- * into level entries for classifyBatteryLevels. Returns null for unknown formats.
+ * Decodes the "pyuron_batt" payload:
+ *   [version=1, central %, n, peripheral 0 %, ..., optional chg_mask]
+ * where chg_mask bit 0 = central charging, bit 1+i = peripheral i charging.
+ * Returns null for unknown formats.
  */
 export function decodePyuronBatteryPayload(bytes) {
   if (!bytes || bytes.length < 3 || bytes[0] !== 1) return null;
-  const entries = [{ label: '', level: bytes[1] }];
   const n = bytes[2];
+  const hasChgMask = bytes.length >= 4 + n;
+  const chgMask = hasChgMask ? bytes[3 + n] : 0;
+  const centralEntry = { label: '', level: bytes[1] };
+  if (hasChgMask) centralEntry.charging = (chgMask & 1) !== 0;
+  const entries = [centralEntry];
   for (let i = 0; i < n && 3 + i < bytes.length; i++) {
-    entries.push({ label: `Peripheral ${i}`, level: bytes[3 + i] });
+    const pEntry = { label: `Peripheral ${i}`, level: bytes[3 + i] };
+    if (hasChgMask) pEntry.charging = (chgMask & (1 << (1 + i))) !== 0;
+    entries.push(pEntry);
   }
   return entries;
 }
 
 /**
- * Sorts battery level readings ({ label, level } in GATT order) into the
+ * Sorts battery level readings ({ label, level, charging? } in GATT order) into the
  * central half and the split peripherals. Readings labelled "Peripheral <n>"
  * go to peripheral n; the first unlabelled one is the central half.
  * A peripheral that reports 0 has not sent a level yet, so it is unknown (null).
  */
 export function classifyBatteryLevels(entries) {
   const result = { central: null, peripherals: [] };
+  const hasCharging = (entries || []).some((e) => e && e.charging !== undefined);
+  if (hasCharging) {
+    result.centralCharging = false;
+    result.peripheralsCharging = [];
+  }
   const unlabelled = [];
   for (const e of entries || []) {
     const raw = Number(e?.level);
     const level = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : null;
+    const chg = Boolean(e?.charging);
     const m = /peripheral\s*(\d+)/i.exec(String(e?.label || ''));
     if (m) {
-      result.peripherals[Number(m[1])] = level === 0 ? null : level;
+      const idx = Number(m[1]);
+      result.peripherals[idx] = level === 0 ? null : level;
+      if (hasCharging) result.peripheralsCharging[idx] = level === 0 ? false : chg;
     } else {
-      unlabelled.push(level);
+      unlabelled.push({ level, chg });
     }
   }
-  if (unlabelled.length > 0) result.central = unlabelled.shift();
+  if (unlabelled.length > 0) {
+    const first = unlabelled.shift();
+    result.central = first.level;
+    if (hasCharging) result.centralCharging = first.chg;
+  }
   // Without descriptors (some stacks hide them), extra levels are peripherals in order.
-  for (const level of unlabelled) {
+  for (const item of unlabelled) {
     let idx = 0;
     while (result.peripherals[idx] !== undefined) idx++;
-    result.peripherals[idx] = level === 0 ? null : level;
+    result.peripherals[idx] = item.level;
+    if (hasCharging) result.peripheralsCharging[idx] = item.chg;
   }
   for (let i = 0; i < result.peripherals.length; i++) {
     if (result.peripherals[i] === undefined) result.peripherals[i] = null;
+    if (hasCharging && result.peripheralsCharging[i] === undefined) result.peripheralsCharging[i] = false;
   }
   return result;
 }
