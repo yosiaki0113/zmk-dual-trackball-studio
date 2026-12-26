@@ -379,8 +379,8 @@ export class StudioApp {
         supported: false,
         csSubsystemIndex: null,
         gestSubsystemIndex: null,
-        left: [0, 0, 0, 0, 0, 0],
-        right: [0, 0, 0, 0, 0, 0],
+        left: [0, 0, 0, 0, 0, 0, 0, 0],
+        right: [0, 0, 0, 0, 0, 0, 0, 0],
         threshold: 40,
         dirty: false,
         saving: false
@@ -2333,8 +2333,8 @@ export class StudioApp {
         `),
         `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the left trackball between Cursor and Scroll.')}"><span class="kc-main">${L('L切替', 'L Mode')}</span><span class="kc-sub">L-BALL</span></button>`,
         `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the right trackball between Cursor and Scroll.')}"><span class="kc-main">${L('R切替', 'R Mode')}</span><span class="kc-sub">R-BALL</span></button>`,
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_l' ? 'active' : ''}" data-set-behavior="ball_gest_l" data-scope="${scope}" title="${L('押しながら左トラックボールを転がして6方向ジェスチャー（左/右/下/上/右回転/左回転）を実行します。', 'Hold and roll the left trackball to trigger 6-way gestures (Left/Right/Down/Up/CW/CCW).')}"><span class="kc-main">${L('Lジェス', 'L Gest')}</span><span class="kc-sub">GEST-L</span></button>`,
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_r' ? 'active' : ''}" data-set-behavior="ball_gest_r" data-scope="${scope}" title="${L('押しながら右トラックボールを転がして6方向ジェスチャー（左/右/下/上/右回転/左回転）を実行します。', 'Hold and roll the right trackball to trigger 6-way gestures (Left/Right/Down/Up/CW/CCW).')}"><span class="kc-main">${L('Rジェス', 'R Gest')}</span><span class="kc-sub">GEST-R</span></button>`
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_l' ? 'active' : ''}" data-set-behavior="ball_gest_l" data-scope="${scope}" title="${L('押しながら左トラックボールを転がして8方向ジェスチャー（左/右/下/上/右回転/左回転/左右/右左）を実行します。', 'Hold and roll the left trackball to trigger 8-way gestures (Left/Right/Down/Up/CW/CCW/Left-Right/Right-Left).')}"><span class="kc-main">${L('Lジェス', 'L Gest')}</span><span class="kc-sub">GEST-L</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_r' ? 'active' : ''}" data-set-behavior="ball_gest_r" data-scope="${scope}" title="${L('押しながら右トラックボールを転がして8方向ジェスチャー（左/右/下/上/右回転/左回転/左右/右左）を実行します。', 'Hold and roll the right trackball to trigger 8-way gestures (Left/Right/Down/Up/CW/CCW/Left-Right/Right-Left).')}"><span class="kc-main">${L('Rジェス', 'R Gest')}</span><span class="kc-sub">GEST-R</span></button>`
       ].join('');
     }
 

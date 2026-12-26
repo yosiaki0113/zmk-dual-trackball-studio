@@ -18,7 +18,9 @@ export const GESTURE_DIRECTIONS = [
   { id: 2, icon: '↓', ja: '下', en: 'Down' },
   { id: 3, icon: '↑', ja: '上', en: 'Up' },
   { id: 4, icon: '↻', ja: '右回転', en: 'Clockwise' },
-  { id: 5, icon: '↺', ja: '左回転', en: 'Counter-CW' }
+  { id: 5, icon: '↺', ja: '左回転', en: 'Counter-CW' },
+  { id: 6, icon: '⇄', ja: '左右', en: 'Left→Right' },
+  { id: 7, icon: '⇆', ja: '右左', en: 'Right→Left' }
 ];
 
 export function createDefaultTrackballModeProfile(isLeft) {
@@ -73,19 +75,20 @@ export function encodeTrackballProfileBlob(prof) {
 }
 
 export function decodeGestureBlob(bytes) {
-  const out = [0, 0, 0, 0, 0, 0];
-  if (!bytes || bytes.length < 24) return out;
+  const out = [0, 0, 0, 0, 0, 0, 0, 0];
+  if (!bytes || bytes.length < 4) return out;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let i = 0; i < 6; i++) {
+  const count = Math.min(8, Math.floor(bytes.length / 4));
+  for (let i = 0; i < count; i++) {
     out[i] = view.getUint32(i * 4, true) >>> 0;
   }
   return out;
 }
 
 export function encodeGestureBlob(usages = []) {
-  const out = new Uint8Array(24);
+  const out = new Uint8Array(32);
   const view = new DataView(out.buffer);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     view.setUint32(i * 4, (Number(usages[i]) || 0) >>> 0, true);
   }
   return out;
