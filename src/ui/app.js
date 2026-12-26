@@ -46,8 +46,10 @@ import {
 } from '../device/runtimeConfigProto.js';
 import {
   CS_WRITE_MODE,
+  GESTURE_DIRECTIONS,
   LAYER_LED_COLORS,
-  LAYER_LED_MODES
+  LAYER_LED_MODES,
+  createDefaultTrackballModeProfile
 } from '../device/customSettingsProto.js';
 import {
   appBindingToDeviceBinding,
@@ -274,9 +276,12 @@ export class StudioApp {
       category: 'alpha',
       comboCategory: 'modifier',
       macroCategory: 'alpha',
+      gestureCategory: 'nav',
       editingComboId: this.config.combos?.[0]?.id || null,
       editingMacroId: this.config.macros?.[0]?.id || null,
       editingMacroStepIdx: null,
+      ripBallTab: { left: 'scroll', right: 'cursor' },
+      editingGesture: null, // { side: 'left' | 'right', dir: 0..5 }
       includeTrackballsInKeymap: true,
       exportView: 'keymap', // 'keymap' | 'conf'
       importModalOpen: false,
@@ -358,6 +363,25 @@ export class StudioApp {
         dzSubsystemIndex: null,
         left: 0,
         right: 0,
+        dirty: false,
+        saving: false
+      },
+      tbProf: {
+        supported: false,
+        csSubsystemIndex: null,
+        profSubsystemIndex: null,
+        left: createDefaultTrackballModeProfile(true),
+        right: createDefaultTrackballModeProfile(false),
+        dirty: false,
+        saving: false
+      },
+      gestures: {
+        supported: false,
+        csSubsystemIndex: null,
+        gestSubsystemIndex: null,
+        left: [0, 0, 0, 0, 0, 0],
+        right: [0, 0, 0, 0, 0, 0],
+        threshold: 40,
         dirty: false,
         saving: false
       }
@@ -511,6 +535,11 @@ export class StudioApp {
       const st = idx !== null ? m?.steps?.[idx] : null;
       return { type: 'kp', key: st?.key || 'SPACE' };
     }
+    if (scope === 'gesture') {
+      const g = this.ui.editingGesture;
+      const usage = g ? (this.device.gestures[g.side]?.[g.dir] || 0) : 0;
+      return { type: 'kp', key: usage ? hidUsageToKeycode(usage) : '' };
+    }
     return this.getSelectedBinding();
   }
 
@@ -537,19 +566,26 @@ export class StudioApp {
       });
       return;
     }
+    if (scope === 'gesture') {
+      const g = this.ui.editingGesture;
+      if (!g) return;
+      const usage = newBinding?.key ? keycodeToHidUsage(newBinding.key) : 0;
+      this.updateTrackballGesture(g.side, g.dir, usage);
+      return;
+    }
     this.setSelectedBinding(newBinding);
   }
 
   assignKeycodeForScope(scope, zmkKeycode) {
     const cur = this.getBindingForScope(scope);
-    const preserveMods = scope === 'macro' || (cur && (cur.type === 'kp' || cur.type === 'lt'));
+    const preserveMods = scope === 'macro' || scope === 'gesture' || (cur && (cur.type === 'kp' || cur.type === 'lt'));
     const curMods = preserveMods ? splitModWrappers(cur?.key || '').mods : [];
     const { mods: pickedMods, base: pickedBase } = splitModWrappers(zmkKeycode);
     const mergedMods = Array.from(new Set([...curMods, ...pickedMods]));
     const nextKey = mergedMods.length > 0 ? buildModWrappers(mergedMods, pickedBase) : zmkKeycode;
 
-    if (scope === 'macro') {
-      this.setBindingForScope('macro', { type: 'kp', key: nextKey });
+    if (scope === 'macro' || scope === 'gesture') {
+      this.setBindingForScope(scope, { type: 'kp', key: nextKey });
       return;
     }
     if (cur && cur.type === 'lt') {
@@ -1138,6 +1174,46 @@ export class StudioApp {
         this.device.deadzone.dirty = dzCfg.dirty;
       }
 
+      // 7. Runtime Per-Mode Trackball Profiles (pyuron_tbprof)
+      const tp = det.tbProf || { supported: false, csSubsystemIndex: null, profSubsystemIndex: null };
+      this.device.tbProf.supported = tp.supported;
+      this.device.tbProf.csSubsystemIndex = tp.csSubsystemIndex;
+      this.device.tbProf.profSubsystemIndex = tp.profSubsystemIndex;
+      if (tp.supported && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
+        const profCfg = await client.fetchTrackballProfiles(tp.csSubsystemIndex, tp.profSubsystemIndex);
+        this.device.tbProf.left = profCfg.left;
+        this.device.tbProf.right = profCfg.right;
+        this.device.tbProf.dirty = profCfg.dirty;
+      } else {
+        // Mirror active RIP settings into the active mode slot as fallback
+        for (const p of this.device.rip.processors || []) {
+          const side = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0) ? 'left' : 'right';
+          const modeKey = p.xyToScrollEnabled ? 'scroll' : 'cursor';
+          this.device.tbProf[side][modeKey] = {
+            speedPct: scaleToPercent(p.scaleMultiplier, p.scaleDivisor),
+            rotationDegrees: Math.round(Number(p.rotationDegrees) || 0),
+            xySwap: Boolean(p.xySwapEnabled),
+            xInvert: Boolean(p.xInvert),
+            yInvert: Boolean(p.yInvert),
+            axisSnapMode: Number(p.axisSnapMode) || 0,
+            inertiaEnabled: Boolean(p.inertiaEnabled)
+          };
+        }
+      }
+
+      // 8. Runtime 6-way Trackball Gestures (pyuron_gest)
+      const gs = det.gestures || { supported: false, csSubsystemIndex: null, gestSubsystemIndex: null };
+      this.device.gestures.supported = gs.supported;
+      this.device.gestures.csSubsystemIndex = gs.csSubsystemIndex;
+      this.device.gestures.gestSubsystemIndex = gs.gestSubsystemIndex;
+      if (gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+        const gCfg = await client.fetchTrackballGestures(gs.csSubsystemIndex, gs.gestSubsystemIndex);
+        this.device.gestures.left = gCfg.left;
+        this.device.gestures.right = gCfg.right;
+        this.device.gestures.threshold = gCfg.threshold;
+        this.device.gestures.dirty = gCfg.dirty;
+      }
+
       this.saveLocal();
       this.savedBaseline = clone(this.config);
       this.render();
@@ -1189,6 +1265,190 @@ export class StudioApp {
       this.showToast(err?.message || L('デッドゾーンの自動保存に失敗しました', 'Failed to auto-save deadzone'));
     } finally {
       dz.saving = false;
+      this.render();
+    }
+  }
+
+  getRipProcessorForSide(side) {
+    const procs = this.device.rip.processors || [];
+    return procs.find((p) => {
+      const isLeft = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0);
+      return side === 'left' ? isLeft : !isLeft;
+    }) || null;
+  }
+
+  async applyProfileToRip(procId, modeKey, prof) {
+    const client = this.device.client;
+    const subIdx = this.device.rip.subsystemIndex;
+    if (!client || !this.device.connected || subIdx === null) return;
+    const isScroll = modeKey === 'scroll';
+    const { mul, div } = percentToScale(prof.speedPct);
+    const wm = RIP_WRITE_MODE.MEMORY;
+    try {
+      await client.callRip(subIdx, { setXyToScrollEnabled: { id: procId, enabled: isScroll, writeMode: wm } });
+      await client.callRip(subIdx, { setScaleMultiplier: { id: procId, value: mul, writeMode: wm } });
+      await client.callRip(subIdx, { setScaleDivisor: { id: procId, value: div, writeMode: wm } });
+      await client.callRip(subIdx, { setRotation: { id: procId, value: prof.rotationDegrees, writeMode: wm } });
+      await client.callRip(subIdx, { setXySwapEnabled: { id: procId, enabled: Boolean(prof.xySwap), writeMode: wm } });
+      await client.callRip(subIdx, { setXInvert: { id: procId, invert: Boolean(prof.xInvert), writeMode: wm } });
+      await client.callRip(subIdx, { setYInvert: { id: procId, invert: Boolean(prof.yInvert), writeMode: wm } });
+      await client.callRip(subIdx, { setAxisSnapMode: { id: procId, mode: Number(prof.axisSnapMode) || 0, writeMode: wm } });
+      await client.callRip(subIdx, { setInertiaEnabled: { id: procId, enabled: isScroll && Boolean(prof.inertiaEnabled), writeMode: wm } });
+      const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
+      if (proc) {
+        Object.assign(proc, {
+          xyToScrollEnabled: isScroll,
+          scaleMultiplier: mul,
+          scaleDivisor: div,
+          rotationDegrees: prof.rotationDegrees,
+          xySwapEnabled: Boolean(prof.xySwap),
+          xInvert: Boolean(prof.xInvert),
+          yInvert: Boolean(prof.yInvert),
+          axisSnapMode: Number(prof.axisSnapMode) || 0,
+          inertiaEnabled: isScroll && Boolean(prof.inertiaEnabled)
+        });
+      }
+      this.device.rip.dirty = true;
+      this.scheduleRipAutoSave();
+      this.render();
+    } catch (err) {
+      this.showToast(err?.message || L('トラックボールモードの切替に失敗しました', 'Failed to switch trackball mode'));
+    }
+  }
+
+  async switchDefaultBallMode(procId, side, modeKey) {
+    const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
+    const isScroll = modeKey === 'scroll';
+    this.ui.ripBallTab[side] = modeKey;
+    if (proc && Boolean(proc.xyToScrollEnabled) === isScroll) {
+      this.render();
+      return;
+    }
+    const prof = this.device.tbProf[side]?.[modeKey] || createDefaultTrackballModeProfile(side === 'left')[modeKey];
+    await this.applyProfileToRip(procId, modeKey, prof);
+  }
+
+  async updateTrackballProfileField(procId, side, modeKey, patch) {
+    const tp = this.device.tbProf;
+    const slot = tp[side]?.[modeKey];
+    if (!slot) return;
+    Object.assign(slot, patch);
+
+    if (this.device.connected && tp.supported && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeTrackballProfile(tp.csSubsystemIndex, tp.profSubsystemIndex, side, tp[side], CS_WRITE_MODE.MEMORY);
+        tp.dirty = true;
+        this.scheduleTbProfAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('プロファイルの更新に失敗しました', 'Failed to update trackball profile'));
+      }
+    }
+
+    // If editing the ball's currently active default mode, mirror live to cormoran_rip too
+    const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
+    const isActiveMode = proc && (proc.xyToScrollEnabled ? 'scroll' : 'cursor') === modeKey;
+    if (isActiveMode) {
+      if (patch.speedPct !== undefined) {
+        const { mul, div } = percentToScale(patch.speedPct);
+        await this.updateRipScale(procId, mul, div);
+      } else if (patch.rotationDegrees !== undefined) {
+        await this.updateRipField(procId, { setRotation: { id: procId, value: patch.rotationDegrees, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: patch.rotationDegrees });
+      } else if (patch.xySwap !== undefined) {
+        await this.updateRipField(procId, { setXySwapEnabled: { id: procId, enabled: patch.xySwap, writeMode: RIP_WRITE_MODE.MEMORY } }, { xySwapEnabled: patch.xySwap });
+      } else if (patch.xInvert !== undefined) {
+        await this.updateRipField(procId, { setXInvert: { id: procId, invert: patch.xInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { xInvert: patch.xInvert });
+      } else if (patch.yInvert !== undefined) {
+        await this.updateRipField(procId, { setYInvert: { id: procId, invert: patch.yInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { yInvert: patch.yInvert });
+      } else if (patch.axisSnapMode !== undefined) {
+        await this.updateRipField(procId, { setAxisSnapMode: { id: procId, mode: patch.axisSnapMode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: patch.axisSnapMode });
+      } else if (patch.inertiaEnabled !== undefined) {
+        await this.updateRipField(procId, { setInertiaEnabled: { id: procId, enabled: patch.inertiaEnabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: patch.inertiaEnabled });
+      }
+    } else {
+      this.render();
+    }
+  }
+
+  scheduleTbProfAutoSave(delayMs = 800) {
+    clearTimeout(this.tbProfAutoSaveTimer);
+    this.tbProfAutoSaveTimer = setTimeout(() => this.saveTbProfToDevice(), delayMs);
+  }
+
+  async saveTbProfToDevice() {
+    const tp = this.device.tbProf;
+    if (!this.device.connected || !tp.supported || tp.csSubsystemIndex === null || tp.profSubsystemIndex === null || !tp.dirty) return;
+    if (tp.saving) {
+      this.scheduleTbProfAutoSave();
+      return;
+    }
+    tp.saving = true;
+    tp.dirty = false;
+    this.render();
+    try {
+      await this.device.client.saveTrackballProfiles(tp.csSubsystemIndex, tp.profSubsystemIndex);
+    } catch (err) {
+      tp.dirty = true;
+      this.showToast(err?.message || L('プロファイルの自動保存に失敗しました', 'Failed to auto-save trackball profiles'));
+    } finally {
+      tp.saving = false;
+      this.render();
+    }
+  }
+
+  async updateTrackballGesture(side, dirIdx, hidUsage) {
+    const gs = this.device.gestures;
+    if (!gs[side] || dirIdx < 0 || dirIdx >= 6) return;
+    gs[side][dirIdx] = (Number(hidUsage) || 0) >>> 0;
+    if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeTrackballGestureList(gs.csSubsystemIndex, gs.gestSubsystemIndex, side, gs[side], CS_WRITE_MODE.MEMORY);
+        gs.dirty = true;
+        this.scheduleGestureAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('ジェスチャーの更新に失敗しました', 'Failed to update gesture'));
+      }
+    }
+    this.render();
+  }
+
+  async updateTrackballGestureThreshold(rawVal) {
+    const gs = this.device.gestures;
+    const val = Math.max(10, Math.min(200, Math.round(Number(rawVal) || 40)));
+    gs.threshold = val;
+    if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeTrackballGestureThreshold(gs.csSubsystemIndex, gs.gestSubsystemIndex, val, CS_WRITE_MODE.MEMORY);
+        gs.dirty = true;
+        this.scheduleGestureAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('ジェスチャー感度の更新に失敗しました', 'Failed to update gesture threshold'));
+      }
+    }
+    this.render();
+  }
+
+  scheduleGestureAutoSave(delayMs = 800) {
+    clearTimeout(this.gestAutoSaveTimer);
+    this.gestAutoSaveTimer = setTimeout(() => this.saveGesturesToDevice(), delayMs);
+  }
+
+  async saveGesturesToDevice() {
+    const gs = this.device.gestures;
+    if (!this.device.connected || !gs.supported || gs.csSubsystemIndex === null || gs.gestSubsystemIndex === null || !gs.dirty) return;
+    if (gs.saving) {
+      this.scheduleGestureAutoSave();
+      return;
+    }
+    gs.saving = true;
+    gs.dirty = false;
+    this.render();
+    try {
+      await this.device.client.saveTrackballGestures(gs.csSubsystemIndex, gs.gestSubsystemIndex);
+    } catch (err) {
+      gs.dirty = true;
+      this.showToast(err?.message || L('ジェスチャーの自動保存に失敗しました', 'Failed to auto-save gestures'));
+    } finally {
+      gs.saving = false;
       this.render();
     }
   }
@@ -1602,11 +1862,19 @@ export class StudioApp {
     clearTimeout(this.ripAutoSaveTimer);
     clearTimeout(this.ledAutoSaveTimer);
     clearTimeout(this.dzAutoSaveTimer);
+    clearTimeout(this.tbProfAutoSaveTimer);
+    clearTimeout(this.gestAutoSaveTimer);
     if (this.device.layerLed?.dirty) {
       try { await this.saveLayerLedToDevice(); } catch (_) { /* best effort before disconnect */ }
     }
     if (this.device.deadzone?.dirty) {
       try { await this.saveDeadzoneToDevice(); } catch (_) { /* best effort before disconnect */ }
+    }
+    if (this.device.tbProf?.dirty) {
+      try { await this.saveTbProfToDevice(); } catch (_) { /* best effort before disconnect */ }
+    }
+    if (this.device.gestures?.dirty) {
+      try { await this.saveGesturesToDevice(); } catch (_) { /* best effort before disconnect */ }
     }
     clearTimeout(this.holdTapAutoSaveTimer);
     if (this.device.rtHoldTap?.pending) {
@@ -1941,7 +2209,9 @@ export class StudioApp {
       ? this.ui.comboCategory
       : scope === 'macro'
         ? this.ui.macroCategory
-        : this.ui.category;
+        : scope === 'gesture'
+          ? this.ui.gestureCategory
+          : this.ui.category;
     const categories = keyOnly
       ? KEY_CATEGORIES.filter((c) => !['mouse', 'layer', 'system', 'special'].includes(c.id))
       : KEY_CATEGORIES;
@@ -2030,8 +2300,10 @@ export class StudioApp {
             <span class="kc-sub">${s.code}</span>
           </button>
         `),
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールのカーソル⇔スクロールを一時切替します（スクロール時は減速・カーソル時は標準速度）。', 'While held, temporarily flips the left trackball between Cursor and Scroll (slow scroll / standard cursor speed).')}"><span class="kc-main">${L('L切替', 'L Mode')}</span><span class="kc-sub">L-BALL</span></button>`,
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールのカーソル⇔スクロールを一時切替します（スクロール時は減速・カーソル時は標準速度）。', 'While held, temporarily flips the right trackball between Cursor and Scroll (slow scroll / standard cursor speed).')}"><span class="kc-main">${L('R切替', 'R Mode')}</span><span class="kc-sub">R-BALL</span></button>`
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the left trackball between Cursor and Scroll.')}"><span class="kc-main">${L('L切替', 'L Mode')}</span><span class="kc-sub">L-BALL</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the right trackball between Cursor and Scroll.')}"><span class="kc-main">${L('R切替', 'R Mode')}</span><span class="kc-sub">R-BALL</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_l' ? 'active' : ''}" data-set-behavior="ball_gest_l" data-scope="${scope}" title="${L('押しながら左トラックボールを転がして6方向ジェスチャー（左/右/下/上/右回転/左回転）を実行します。', 'Hold and roll the left trackball to trigger 6-way gestures (Left/Right/Down/Up/CW/CCW).')}"><span class="kc-main">${L('Lジェス', 'L Gest')}</span><span class="kc-sub">GEST-L</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_r' ? 'active' : ''}" data-set-behavior="ball_gest_r" data-scope="${scope}" title="${L('押しながら右トラックボールを転がして6方向ジェスチャー（左/右/下/上/右回転/左回転）を実行します。', 'Hold and roll the right trackball to trigger 6-way gestures (Left/Right/Down/Up/CW/CCW).')}"><span class="kc-main">${L('Rジェス', 'R Gest')}</span><span class="kc-sub">GEST-R</span></button>`
       ].join('');
     }
 
@@ -2284,12 +2556,14 @@ export class StudioApp {
     `;
   }
 
-  openRipNumpad(procId, field, currentVal) {
+  openRipNumpad(procId, field, currentVal, side = null, modeKey = null) {
     const cur = this.ui.ripNumpad;
-    if (cur && cur.procId === procId && cur.field === field) return;
+    if (cur && cur.procId === procId && cur.field === field && cur.modeKey === modeKey) return;
     this.ui.ripNumpad = {
       procId,
       field,
+      side,
+      modeKey,
       value: String(Math.round(Number(currentVal) || 0)),
       fresh: true
     };
@@ -2357,15 +2631,23 @@ export class StudioApp {
     const np = this.ui.ripNumpad;
     if (!np) return;
     const raw = overrideValue !== undefined ? overrideValue : np.value;
-    const { procId, field } = np;
+    const { procId, field, side, modeKey } = np;
     this.ui.ripNumpad = null;
     if (field === 'speed') {
       const intPct = Math.min(1000, Math.max(1, Math.round(Number(raw) || 100)));
-      const { mul, div } = percentToScale(intPct);
-      this.updateRipScale(procId, mul, div);
+      if (side && modeKey) {
+        this.updateTrackballProfileField(procId, side, modeKey, { speedPct: intPct });
+      } else {
+        const { mul, div } = percentToScale(intPct);
+        this.updateRipScale(procId, mul, div);
+      }
     } else {
       const value = Math.max(-180, Math.min(180, Math.round(Number(raw) || 0)));
-      this.updateRipField(procId, { setRotation: { id: procId, value, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: value });
+      if (side && modeKey) {
+        this.updateTrackballProfileField(procId, side, modeKey, { rotationDegrees: value });
+      } else {
+        this.updateRipField(procId, { setRotation: { id: procId, value, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: value });
+      }
     }
   }
 
@@ -2433,8 +2715,22 @@ export class StudioApp {
             ? `<p class="muted" style="margin-top:10px;">${L('Runtime Input Processor が検出されませんでした。「🔄 実機再読込」を押してください。', 'No Runtime Input Processor was detected. Press "🔄 Reload from keyboard".')}</p>`
             : `<div class="rip-card-grid">
                 ${procs.map((p) => {
-                  const speedPct = scaleToPercent(p.scaleMultiplier, p.scaleDivisor);
                   const isLeftBall = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0);
+                  const side = isLeftBall ? 'left' : 'right';
+                  const defaultMode = p.xyToScrollEnabled ? 'scroll' : 'cursor';
+                  const activeSubTab = this.ui.ripBallTab?.[side] || defaultMode;
+                  const prof = this.device.tbProf[side]?.[activeSubTab === 'gesture' ? defaultMode : activeSubTab]
+                    || createDefaultTrackballModeProfile(isLeftBall)[defaultMode];
+                  const osLayout = this.config.meta?.osLayout || 'jis';
+                  const isScrollTab = activeSubTab === 'scroll';
+                  const isCursorTab = activeSubTab === 'cursor';
+                  const isGestureTab = activeSubTab === 'gesture';
+                  const editG = this.ui.editingGesture;
+                  const isEditingThisSide = editG && editG.side === side;
+                  const editGKey = isEditingThisSide
+                    ? (this.device.gestures[side]?.[editG.dir] ? hidUsageToKeycode(this.device.gestures[side][editG.dir]) : '')
+                    : '';
+
                   return `
                     <div class="rip-card">
                       <div class="tb-card-header">
@@ -2443,99 +2739,163 @@ export class StudioApp {
                           <strong>#${p.id}: ${escapeHtml(p.name || `Processor ${p.id}`)}</strong>
                         </div>
                         <div class="row-gap">
-                          <div class="rip-mode-seg" role="radiogroup" aria-label="${L('モード', 'Mode')}">
-                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'true' : 'false'}" class="rip-mode-btn ${p.xyToScrollEnabled ? 'active' : ''}" data-rip-mode="${p.id}:scroll">${L('スクロール', 'Scroll')}</button>
-                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'false' : 'true'}" class="rip-mode-btn ${p.xyToScrollEnabled ? '' : 'active'}" data-rip-mode="${p.id}:cursor">${L('カーソル', 'Cursor')}</button>
+                          <span class="muted" style="font-size:11px;">${L('デフォルト:', 'Default:')}</span>
+                          <div class="rip-mode-seg" role="radiogroup" aria-label="${L('デフォルトモード', 'Default mode')}">
+                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'false' : 'true'}" class="rip-mode-btn ${p.xyToScrollEnabled ? '' : 'active'}" data-rip-mode="${p.id}:${side}:cursor">${L('カーソル', 'Cursor')}</button>
+                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'true' : 'false'}" class="rip-mode-btn ${p.xyToScrollEnabled ? 'active' : ''}" data-rip-mode="${p.id}:${side}:scroll">${L('スクロール', 'Scroll')}</button>
                           </div>
                           <button type="button" class="btn btn-sm" data-rip-reset="${p.id}">${L('初期値に戻す', 'Reset to defaults')}</button>
                         </div>
                       </div>
 
-                      <div class="tb-grid-2">
-                        <div class="field numpad-anchor">
-                          <label class="field-label">${L('速度 (%)', 'Speed (%)')}</label>
-                          <div class="pct-row">
-                            <input type="text" inputmode="numeric" class="num-input" data-rip-pct="${p.id}" value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' ? escapeHtml(this.ui.ripNumpad.value) : speedPct}"
-                                   title="${L('1% 〜 1000% の整数で指定します（100% = 標準）。クリックで電卓パッドが開きます。', 'Integer from 1% to 1000% (100% = raw speed). Click to open the number pad.')}" />
-                            <span class="pct-unit">%</span>
+                      <div class="rip-subtabs" role="tablist">
+                        <button type="button" role="tab" aria-selected="${isCursorTab ? 'true' : 'false'}" class="rip-subtab ${isCursorTab ? 'active' : ''}" data-rip-ball-tab="${side}:cursor">
+                          ${L('カーソル設定', 'Cursor')}${defaultMode === 'cursor' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
+                        </button>
+                        <button type="button" role="tab" aria-selected="${isScrollTab ? 'true' : 'false'}" class="rip-subtab ${isScrollTab ? 'active' : ''}" data-rip-ball-tab="${side}:scroll">
+                          ${L('スクロール設定', 'Scroll')}${defaultMode === 'scroll' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
+                        </button>
+                        <button type="button" role="tab" aria-selected="${isGestureTab ? 'true' : 'false'}" class="rip-subtab ${isGestureTab ? 'active' : ''}" data-rip-ball-tab="${side}:gesture">
+                          ${L('ジェスチャー', 'Gestures')}
+                        </button>
+                      </div>
+
+                      ${!isGestureTab ? `
+                        <div class="tb-grid-2">
+                          <div class="field numpad-anchor">
+                            <label class="field-label">${L('速度 (%)', 'Speed (%)')}</label>
+                            <div class="pct-row">
+                              <input type="text" inputmode="numeric" class="num-input" data-rip-pct="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
+                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : prof.speedPct}"
+                                     title="${L('1% 〜 1000% の整数で指定します（100% = 標準）。クリックで電卓パッドが開きます。', 'Integer from 1% to 1000% (100% = raw speed). Click to open the number pad.')}" />
+                              <span class="pct-unit">%</span>
+                            </div>
+                            ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'speed') : ''}
                           </div>
-                          ${this.renderRipNumpad(p.id, 'speed')}
-                        </div>
-                        <div class="field numpad-anchor">
-                          <label class="field-label">${L('回転角度 (°)', 'Rotation (°)')}</label>
-                          <div class="pct-row">
-                            <input type="text" inputmode="numeric" class="num-input" data-rip-rot="${p.id}" value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(p.rotationDegrees) || 0)}"
-                                   title="${L('-180° 〜 180° の整数で指定します。クリックで電卓パッドが開きます。', 'Integer from -180° to 180°. Click to open the number pad.')}" />
-                            <span class="pct-unit">°</span>
+                          <div class="field numpad-anchor">
+                            <label class="field-label">${L('回転角度 (°)', 'Rotation (°)')}</label>
+                            <div class="pct-row">
+                              <input type="text" inputmode="numeric" class="num-input" data-rip-rot="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
+                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(prof.rotationDegrees) || 0)}"
+                                     title="${L('-180° 〜 180° の整数で指定します。クリックで電卓パッドが開きます。', 'Integer from -180° to 180°. Click to open the number pad.')}" />
+                              <span class="pct-unit">°</span>
+                            </div>
+                            ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'rot') : ''}
                           </div>
-                          ${this.renderRipNumpad(p.id, 'rot')}
                         </div>
-                      </div>
 
-                      <div class="field">
-                        <label class="field-label">${L('軸反転 (即時反映)', 'Axis invert (applied instantly)')}</label>
-                        <div class="row-gap">
-                          <label class="checkbox-row"><input type="checkbox" data-rip-swap="${p.id}" ${p.xySwapEnabled ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
-                          <label class="checkbox-row"><input type="checkbox" data-rip-invx="${p.id}" ${p.xInvert ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
-                          <label class="checkbox-row"><input type="checkbox" data-rip-invy="${p.id}" ${p.yInvert ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
-                        </div>
-                      </div>
-
-                      <div class="tb-grid-2">
                         <div class="field">
-                          <label class="field-label">${L('軸スナップ', 'Axis snap')}</label>
-                          <select class="select-input" style="width:100%" data-rip-snap="${p.id}">
-                            <option value="${RIP_AXIS_SNAP.NONE}" ${p.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'selected' : ''}>${L('なし', 'None')}</option>
-                            <option value="${RIP_AXIS_SNAP.X}" ${p.axisSnapMode === RIP_AXIS_SNAP.X ? 'selected' : ''}>${L('X軸 (水平優先)', 'X axis (horizontal)')}</option>
-                            <option value="${RIP_AXIS_SNAP.Y}" ${p.axisSnapMode === RIP_AXIS_SNAP.Y ? 'selected' : ''}>${L('Y軸 (垂直優先)', 'Y axis (vertical)')}</option>
-                          </select>
+                          <label class="field-label">${L('軸反転 (即時反映)', 'Axis invert (applied instantly)')}</label>
+                          <div class="row-gap">
+                            <label class="checkbox-row"><input type="checkbox" data-rip-swap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xySwap ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
+                            <label class="checkbox-row"><input type="checkbox" data-rip-invx="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xInvert ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
+                            <label class="checkbox-row"><input type="checkbox" data-rip-invy="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.yInvert ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
+                          </div>
                         </div>
-                        <div class="field">
-                          <label class="field-label">${L('慣性スクロール', 'Inertial scrolling')}</label>
-                          <label class="checkbox-row" style="margin-top:6px;">
-                            <input type="checkbox" data-rip-inertia="${p.id}" ${p.inertiaEnabled ? 'checked' : ''} />
-                            <span>${L(`慣性ON (減衰 ${p.inertiaDecayPercent}%)`, `Inertia on (decay ${p.inertiaDecayPercent}%)`)}</span>
-                          </label>
-                        </div>
-                      </div>
 
-                      <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
-                        <label class="checkbox-row" style="margin-bottom:6px;">
-                          <input type="checkbox" data-rip-aml-en="${p.id}" ${p.tempLayerEnabled ? 'checked' : ''} />
-                          <strong>${L('オートマウスレイヤー (Temp Layer)', 'Auto mouse layer (temp layer)')}</strong>
-                        </label>
-                        ${p.tempLayerEnabled ? `
-                          <div class="tb-grid-2">
+                        <div class="tb-grid-2">
+                          <div class="field">
+                            <label class="field-label">${L('軸スナップ', 'Axis snap')}</label>
+                            <select class="select-input" style="width:100%" data-rip-snap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}">
+                              <option value="${RIP_AXIS_SNAP.NONE}" ${prof.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'selected' : ''}>${L('なし', 'None')}</option>
+                              <option value="${RIP_AXIS_SNAP.X}" ${prof.axisSnapMode === RIP_AXIS_SNAP.X ? 'selected' : ''}>${L('X軸 (水平優先)', 'X axis (horizontal)')}</option>
+                              <option value="${RIP_AXIS_SNAP.Y}" ${prof.axisSnapMode === RIP_AXIS_SNAP.Y ? 'selected' : ''}>${L('Y軸 (垂直優先)', 'Y axis (vertical)')}</option>
+                            </select>
+                          </div>
+                          ${isScrollTab ? `
                             <div class="field">
-                              <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
-                              <select class="select-input" style="width:100%" data-rip-aml-layer="${p.id}">
-                                ${this.config.layers.map((l, idx) => `<option value="${idx}" ${p.tempLayerLayer === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
-                              </select>
+                              <label class="field-label">${L('慣性スクロール', 'Inertial scrolling')}</label>
+                              <label class="checkbox-row" style="margin-top:6px;">
+                                <input type="checkbox" data-rip-inertia="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.inertiaEnabled ? 'checked' : ''} />
+                                <span>${L(`慣性ON (減衰 ${p.inertiaDecayPercent}%)`, `Inertia on (decay ${p.inertiaDecayPercent}%)`)}</span>
+                              </label>
                             </div>
-                            <div class="field">
-                              <label class="field-label">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
-                              <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}"
-                                     title="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。静止状態からの誤作動防止は「デッドゾーン」で設定します。', 'Blocks auto mouse layer activation for this many ms after a key press (prevents triggers while typing). Use Deadzone to ignore nudges while idle.')}" />
-                            </div>
-                            <div class="field">
-                              <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
-                              <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
-                            </div>
+                          ` : `
                             <div class="field">
                               <label class="field-label">${L('デッドゾーン (カウント / 0=無効)', 'Deadzone (counts / 0=off)')}</label>
                               <input type="number" min="0" max="200" step="1" class="num-input"
-                                     data-rip-dz="${isLeftBall ? 'left' : 'right'}"
+                                     data-rip-dz="${side}"
                                      value="${isLeftBall ? this.device.deadzone.left : this.device.deadzone.right}"
                                      ${this.device.deadzone.supported ? '' : 'disabled'}
-                                     title="${this.device.deadzone.supported
-                                       ? L('指定カウント未満の微動を無視し、オートマウスレイヤーの誤作動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold to prevent accidental auto mouse layer activation (typical: 5-20).')
-                                       : L('デッドゾーン対応ファームウェアを書き込むと利用できます。', 'Available after flashing firmware with deadzone support.')}" />
-                              ${this.device.deadzone.supported ? '' : `<div class="muted" style="font-size:10.5px; margin-top:3px;">${L('※新ファームウェア書き込み後に有効', '* Available after flashing updated firmware')}</div>`}
+                                     title="${L('指定カウント未満の微動を無視し、誤作動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold (typical: 5-20).')}" />
                             </div>
+                          `}
+                        </div>
+
+                        ${isCursorTab ? `
+                          <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
+                            <label class="checkbox-row" style="margin-bottom:6px;">
+                              <input type="checkbox" data-rip-aml-en="${p.id}" ${p.tempLayerEnabled ? 'checked' : ''} />
+                              <strong>${L('オートマウスレイヤー (Temp Layer)', 'Auto mouse layer (temp layer)')}</strong>
+                            </label>
+                            ${p.tempLayerEnabled ? `
+                              <div class="tb-grid-2">
+                                <div class="field">
+                                  <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
+                                  <select class="select-input" style="width:100%" data-rip-aml-layer="${p.id}">
+                                    ${this.config.layers.map((l, idx) => `<option value="${idx}" ${p.tempLayerLayer === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
+                                  </select>
+                                </div>
+                                <div class="field">
+                                  <label class="field-label">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
+                                  <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}"
+                                         title="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。', 'Blocks auto mouse layer activation for this many ms after a key press.')}" />
+                                </div>
+                                <div class="field">
+                                  <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
+                                  <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
+                                </div>
+                              </div>
+                            ` : ''}
                           </div>
                         ` : ''}
-                      </div>
-
+                      ` : `
+                        <div class="gesture-pane">
+                          <div class="row-between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+                            <span class="muted" style="font-size:11.5px;">
+                              ${L(`キーマップの「マウス」→「${isLeftBall ? 'Lジェス' : 'Rジェス'}」を押しながらボールを転がして発動`, `Hold "${isLeftBall ? 'L Gest' : 'R Gest'}" (Mouse category) and roll the ball to trigger`)}
+                            </span>
+                            <label class="row-gap" style="font-size:11.5px;">
+                              <span class="muted">${L('感度(カウント):', 'Threshold:')}</span>
+                              <input type="number" min="10" max="200" step="5" class="num-input" style="width:68px; padding:3px 6px;" data-gest-thresh value="${this.device.gestures.threshold}" ${this.device.gestures.supported ? '' : 'disabled'} />
+                            </label>
+                          </div>
+                          ${this.device.gestures.supported ? '' : `<p class="muted" style="font-size:11px; margin:0 0 8px;">${L('※新ファームウェア書き込み後にライブ設定が有効になります。', '* Live gesture settings are enabled after flashing updated firmware.')}</p>`}
+                          <div class="gesture-grid">
+                            ${GESTURE_DIRECTIONS.map((g) => {
+                              const u = this.device.gestures[side]?.[g.id] || 0;
+                              const kc = u ? hidUsageToKeycode(u) : '';
+                              const dispLabel = kc ? getKeyLabel(kc, osLayout) : L('未設定', 'None');
+                              const isSel = isEditingThisSide && editG.dir === g.id;
+                              return `
+                                <button type="button" class="gesture-slot ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" ${this.device.gestures.supported ? '' : 'disabled'}>
+                                  <span class="gesture-dir"><span class="gesture-arrow">${g.icon}</span> ${L(g.ja, g.en)}</span>
+                                  <span class="gesture-key">${escapeHtml(dispLabel)}</span>
+                                </button>
+                              `;
+                            }).join('')}
+                          </div>
+                          ${isEditingThisSide ? `
+                            <div class="inline-picker-box" style="margin-top:10px;">
+                              <div class="row-between" style="margin-bottom:8px;">
+                                <strong style="font-size:12px;">${GESTURE_DIRECTIONS[editG.dir].icon} ${L(GESTURE_DIRECTIONS[editG.dir].ja, GESTURE_DIRECTIONS[editG.dir].en)} ${L('の割当てキー', 'binding')}</strong>
+                                <div class="row-gap">
+                                  <button type="button" class="btn btn-sm" data-clear-gesture="${side}:${editG.dir}">${L('未設定に戻す', 'Clear')}</button>
+                                  <button type="button" class="btn btn-sm" data-close-gesture>${L('閉じる', 'Close')}</button>
+                                </div>
+                              </div>
+                              <div class="mod-toggle-row" style="margin-bottom:10px;">
+                                ${['LC', 'LS', 'LA', 'LG'].map((w) => {
+                                  const active = splitModWrappers(editGKey).mods.includes(w);
+                                  const nameMap = { LC: 'Ctrl+', LS: 'Shift+', LA: 'Alt+', LG: 'Win+' };
+                                  return `<button type="button" class="mod-chip mod-chip-${MOD_WRAP_INFO[w].cls} ${active ? 'active' : ''}" data-toggle-wrap="${w}" data-scope="gesture">${nameMap[w]}</button>`;
+                                }).join('')}
+                              </div>
+                              ${this.renderKeycodePicker({ type: 'kp', key: editGKey }, 'gesture', osLayout, true)}
+                            </div>
+                          ` : ''}
+                        </div>
+                      `}
                     </div>
                   `;
                 }).join('')}
@@ -3370,6 +3730,8 @@ export class StudioApp {
           this.ui.comboCategory = btn.dataset.cat;
         } else if (scope === 'macro') {
           this.ui.macroCategory = btn.dataset.cat;
+        } else if (scope === 'gesture') {
+          this.ui.gestureCategory = btn.dataset.cat;
         } else {
           this.ui.category = btn.dataset.cat;
         }
@@ -3499,10 +3861,46 @@ export class StudioApp {
     qAll('[data-rip-reset]').forEach((btn) => {
       btn.addEventListener('click', () => this.resetRipProcessor(Number(btn.dataset.ripReset)));
     });
+    qAll('[data-rip-ball-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, tab] = btn.dataset.ripBallTab.split(':');
+        this.ui.ripBallTab[side] = tab;
+        this.ui.ripNumpad = null;
+        this.render();
+      });
+    });
+    qAll('[data-select-gesture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, dirStr] = btn.dataset.selectGesture.split(':');
+        const dir = Number(dirStr);
+        const cur = this.ui.editingGesture;
+        this.ui.editingGesture = cur && cur.side === side && cur.dir === dir ? null : { side, dir };
+        this.render();
+      });
+    });
+    qAll('[data-clear-gesture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, dirStr] = btn.dataset.clearGesture.split(':');
+        this.updateTrackballGesture(side, Number(dirStr), 0);
+      });
+    });
+    qAll('[data-close-gesture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ui.editingGesture = null;
+        this.render();
+      });
+    });
+    qAll('[data-gest-thresh]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        this.updateTrackballGestureThreshold(e.target.value);
+      });
+    });
     qAll('[data-rip-pct]').forEach((el) => {
       const id = Number(el.dataset.ripPct);
-      el.addEventListener('click', () => this.openRipNumpad(id, 'speed', el.value));
-      el.addEventListener('focus', () => this.openRipNumpad(id, 'speed', el.value));
+      const side = el.dataset.ripSide || null;
+      const modeKey = el.dataset.ripModeKey || null;
+      el.addEventListener('click', () => this.openRipNumpad(id, 'speed', el.value, side, modeKey));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'speed', el.value, side, modeKey));
       el.addEventListener('input', (e) => {
         const cleaned = sanitizeIntInput(e.target.value, false);
         e.target.value = cleaned;
@@ -3525,8 +3923,10 @@ export class StudioApp {
     });
     qAll('[data-rip-rot]').forEach((el) => {
       const id = Number(el.dataset.ripRot);
-      el.addEventListener('click', () => this.openRipNumpad(id, 'rot', el.value));
-      el.addEventListener('focus', () => this.openRipNumpad(id, 'rot', el.value));
+      const side = el.dataset.ripSide || null;
+      const modeKey = el.dataset.ripModeKey || null;
+      el.addEventListener('click', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
       el.addEventListener('input', (e) => {
         const cleaned = sanitizeIntInput(e.target.value, true);
         e.target.value = cleaned;
@@ -3556,47 +3956,33 @@ export class StudioApp {
     });
     qAll('[data-rip-mode]').forEach((el) => {
       el.addEventListener('click', () => {
-        const [idStr, mode] = el.dataset.ripMode.split(':');
-        const id = Number(idStr);
-        const enabled = mode === 'scroll';
-        const proc = (this.device.rip.processors || []).find((p) => p.id === id);
-        if (proc && Boolean(proc.xyToScrollEnabled) === enabled) return;
-        this.updateRipField(id, { setXyToScrollEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { xyToScrollEnabled: enabled });
+        const [idStr, side, mode] = el.dataset.ripMode.split(':');
+        this.switchDefaultBallMode(Number(idStr), side, mode);
       });
     });
     qAll('[data-rip-swap]').forEach((el) => {
       el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripSwap);
-        const enabled = e.target.checked;
-        this.updateRipField(id, { setXySwapEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { xySwapEnabled: enabled });
+        this.updateTrackballProfileField(Number(el.dataset.ripSwap), el.dataset.ripSide, el.dataset.ripModeKey, { xySwap: e.target.checked });
       });
     });
     qAll('[data-rip-invx]').forEach((el) => {
       el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripInvx);
-        const invert = e.target.checked;
-        this.updateRipField(id, { setXInvert: { id, invert, writeMode: RIP_WRITE_MODE.MEMORY } }, { xInvert: invert });
+        this.updateTrackballProfileField(Number(el.dataset.ripInvx), el.dataset.ripSide, el.dataset.ripModeKey, { xInvert: e.target.checked });
       });
     });
     qAll('[data-rip-invy]').forEach((el) => {
       el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripInvy);
-        const invert = e.target.checked;
-        this.updateRipField(id, { setYInvert: { id, invert, writeMode: RIP_WRITE_MODE.MEMORY } }, { yInvert: invert });
+        this.updateTrackballProfileField(Number(el.dataset.ripInvy), el.dataset.ripSide, el.dataset.ripModeKey, { yInvert: e.target.checked });
       });
     });
     qAll('[data-rip-snap]').forEach((el) => {
       el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripSnap);
-        const mode = Number(e.target.value) || 0;
-        this.updateRipField(id, { setAxisSnapMode: { id, mode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: mode });
+        this.updateTrackballProfileField(Number(el.dataset.ripSnap), el.dataset.ripSide, el.dataset.ripModeKey, { axisSnapMode: Number(e.target.value) || 0 });
       });
     });
     qAll('[data-rip-inertia]').forEach((el) => {
       el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripInertia);
-        const enabled = e.target.checked;
-        this.updateRipField(id, { setInertiaEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: enabled });
+        this.updateTrackballProfileField(Number(el.dataset.ripInertia), el.dataset.ripSide, el.dataset.ripModeKey, { inertiaEnabled: e.target.checked });
       });
     });
     qAll('[data-rip-aml-en]').forEach((el) => {

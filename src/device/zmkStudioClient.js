@@ -35,9 +35,15 @@ import {
   CS_WRITE_MODE,
   CUSTOM_SETTINGS_SUBSYSTEM_ID,
   PYURON_DZ_SUBSYSTEM_ID,
+  PYURON_GEST_SUBSYSTEM_ID,
   PYURON_LED_SUBSYSTEM_ID,
+  PYURON_TBPROF_SUBSYSTEM_ID,
   decodeCustomSettingsResponse,
-  encodeCustomSettingsRequest
+  decodeGestureBlob,
+  decodeTrackballProfileBlob,
+  encodeCustomSettingsRequest,
+  encodeGestureBlob,
+  encodeTrackballProfileBlob
 } from './customSettingsProto.js';
 import {
   appBindingToDeviceBinding,
@@ -495,6 +501,8 @@ export class ZmkStudioClient {
     const customSettings = find(CUSTOM_SETTINGS_SUBSYSTEM_ID);
     const pyuronLed = find(PYURON_LED_SUBSYSTEM_ID);
     const pyuronDz = find(PYURON_DZ_SUBSYSTEM_ID);
+    const pyuronTbProf = find(PYURON_TBPROF_SUBSYSTEM_ID);
+    const pyuronGest = find(PYURON_GEST_SUBSYSTEM_ID);
     return {
       rip: { supported: Boolean(rip), subsystemIndex: rip ? rip.index : null },
       combos: { supported: Boolean(combos), subsystemIndex: combos ? combos.index : null },
@@ -509,6 +517,16 @@ export class ZmkStudioClient {
         supported: Boolean(customSettings && pyuronDz),
         csSubsystemIndex: customSettings ? customSettings.index : null,
         dzSubsystemIndex: pyuronDz ? pyuronDz.index : null
+      },
+      tbProf: {
+        supported: Boolean(customSettings && pyuronTbProf),
+        csSubsystemIndex: customSettings ? customSettings.index : null,
+        profSubsystemIndex: pyuronTbProf ? pyuronTbProf.index : null
+      },
+      gestures: {
+        supported: Boolean(customSettings && pyuronGest),
+        csSubsystemIndex: customSettings ? customSettings.index : null,
+        gestSubsystemIndex: pyuronGest ? pyuronGest.index : null
       },
       allSubsystems: subsystems
     };
@@ -772,6 +790,81 @@ export class ZmkStudioClient {
   async saveDeadzoneConfig(csSubsystemIndex, dzSubsystemIndex) {
     return await this.callCustomSettings(csSubsystemIndex, {
       saveSettings: { scope: { customSubsystemIndex: dzSubsystemIndex } }
+    }, 15000);
+  }
+
+  async fetchTrackballProfiles(csSubsystemIndex, profSubsystemIndex) {
+    const getOne = async (key) => {
+      const res = await this.callCustomSettings(csSubsystemIndex, {
+        getSetting: { setting: { customSubsystemIndex: profSubsystemIndex, key } }
+      }, 4000);
+      return res.getSetting?.setting || null;
+    };
+    const [leftS, rightS] = await Promise.all([getOne('prof_l'), getOne('prof_r')]);
+    return {
+      left: decodeTrackballProfileBlob(leftS?.value?.bytesValue, true),
+      right: decodeTrackballProfileBlob(rightS?.value?.bytesValue, false),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue)
+    };
+  }
+
+  async writeTrackballProfile(csSubsystemIndex, profSubsystemIndex, side, prof, mode = CS_WRITE_MODE.MEMORY) {
+    const key = side === 'left' ? 'prof_l' : 'prof_r';
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: profSubsystemIndex, key },
+        value: { bytesValue: encodeTrackballProfileBlob(prof) },
+        mode
+      }
+    }, 6000);
+  }
+
+  async saveTrackballProfiles(csSubsystemIndex, profSubsystemIndex) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      saveSettings: { scope: { customSubsystemIndex: profSubsystemIndex } }
+    }, 15000);
+  }
+
+  async fetchTrackballGestures(csSubsystemIndex, gestSubsystemIndex) {
+    const getOne = async (key) => {
+      const res = await this.callCustomSettings(csSubsystemIndex, {
+        getSetting: { setting: { customSubsystemIndex: gestSubsystemIndex, key } }
+      }, 4000);
+      return res.getSetting?.setting || null;
+    };
+    const [leftS, rightS, threshS] = await Promise.all([getOne('gest_l'), getOne('gest_r'), getOne('thresh')]);
+    return {
+      left: decodeGestureBlob(leftS?.value?.bytesValue),
+      right: decodeGestureBlob(rightS?.value?.bytesValue),
+      threshold: Math.max(10, Math.min(200, Number(threshS?.value?.int32Value ?? 40))),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue)
+    };
+  }
+
+  async writeTrackballGestureList(csSubsystemIndex, gestSubsystemIndex, side, usages, mode = CS_WRITE_MODE.MEMORY) {
+    const key = side === 'left' ? 'gest_l' : 'gest_r';
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: gestSubsystemIndex, key },
+        value: { bytesValue: encodeGestureBlob(usages) },
+        mode
+      }
+    }, 6000);
+  }
+
+  async writeTrackballGestureThreshold(csSubsystemIndex, gestSubsystemIndex, threshold, mode = CS_WRITE_MODE.MEMORY) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: gestSubsystemIndex, key: 'thresh' },
+        value: { int32Value: Math.max(10, Math.min(200, Math.round(Number(threshold) || 40))) },
+        mode
+      }
+    }, 6000);
+  }
+
+  async saveTrackballGestures(csSubsystemIndex, gestSubsystemIndex) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      saveSettings: { scope: { customSubsystemIndex: gestSubsystemIndex } }
     }, 15000);
   }
 

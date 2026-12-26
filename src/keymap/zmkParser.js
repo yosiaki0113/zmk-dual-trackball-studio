@@ -57,6 +57,12 @@ export function parseSingleBinding(rawToken, defines = new Map()) {
     case '&ball_mode_R':
     case '&ball_mode_r':
       return { type: 'ball_mode_r' };
+    case '&ball_gest_L':
+    case '&ball_gest_l':
+      return { type: 'ball_gest_l' };
+    case '&ball_gest_R':
+    case '&ball_gest_r':
+      return { type: 'ball_gest_r' };
     case '&kp':
       return { type: 'kp', key: normalizeKeycode(args.join(' ') || 'NONE') };
     case '&lt':

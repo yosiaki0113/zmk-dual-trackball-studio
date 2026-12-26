@@ -189,6 +189,8 @@ export function classifyBehaviorDetails(details) {
   if (name === 'studio unlock' || name === 'studio_unlock') return 'studio_unlock';
   if (name === 'l-ball mode' || name === 'ball_mode_l') return 'ball_mode_l';
   if (name === 'r-ball mode' || name === 'ball_mode_r') return 'ball_mode_r';
+  if (name === 'l-ball gesture' || name === 'ball_gest_l') return 'ball_gest_l';
+  if (name === 'r-ball gesture' || name === 'ball_gest_r') return 'ball_gest_r';
   return 'custom';
 }
 
@@ -238,6 +240,8 @@ export function deviceBindingToAppBinding(devBinding, behaviorCatalog, layers = 
     case 'studio_unlock': return { type: 'studio_unlock' };
     case 'ball_mode_l': return { type: 'ball_mode_l' };
     case 'ball_mode_r': return { type: 'ball_mode_r' };
+    case 'ball_gest_l': return { type: 'ball_gest_l' };
+    case 'ball_gest_r': return { type: 'ball_gest_r' };
     case 'kp':
       return { type: 'kp', key: hidUsageToKeycode(devBinding.param1) };
     case 'lt':
@@ -321,6 +325,8 @@ export function appBindingToDeviceBinding(binding, behaviorCatalog, layers = [])
     case 'studio_unlock':
     case 'ball_mode_l':
     case 'ball_mode_r':
+    case 'ball_gest_l':
+    case 'ball_gest_r':
       return { behaviorId: beh.id, param1: 0, param2: 0 };
     case 'kp':
       return { behaviorId: beh.id, param1: keycodeToHidUsage(binding.key), param2: 0 };

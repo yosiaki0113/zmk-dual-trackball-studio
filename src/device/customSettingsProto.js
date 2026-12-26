@@ -9,6 +9,87 @@ import { ProtoReader, ProtoWriter } from './zmkProto.js';
 export const CUSTOM_SETTINGS_SUBSYSTEM_ID = 'cormoran_custom_settings';
 export const PYURON_LED_SUBSYSTEM_ID = 'pyuron_led';
 export const PYURON_DZ_SUBSYSTEM_ID = 'pyuron_dz';
+export const PYURON_TBPROF_SUBSYSTEM_ID = 'pyuron_tbprof';
+export const PYURON_GEST_SUBSYSTEM_ID = 'pyuron_gest';
+
+export const GESTURE_DIRECTIONS = [
+  { id: 0, icon: '←', ja: '左', en: 'Left' },
+  { id: 1, icon: '→', ja: '右', en: 'Right' },
+  { id: 2, icon: '↓', ja: '下', en: 'Down' },
+  { id: 3, icon: '↑', ja: '上', en: 'Up' },
+  { id: 4, icon: '↻', ja: '右回転', en: 'Clockwise' },
+  { id: 5, icon: '↺', ja: '左回転', en: 'Counter-CW' }
+];
+
+export function createDefaultTrackballModeProfile(isLeft) {
+  return {
+    cursor: { speedPct: 100, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false },
+    scroll: { speedPct: 6, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false }
+  };
+}
+
+export function decodeTrackballProfileBlob(bytes, isLeft = false) {
+  const def = createDefaultTrackballModeProfile(isLeft);
+  if (!bytes || bytes.length < 12) return def;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const readSlot = (off, isScroll) => {
+    const speedPct = Math.max(1, Math.min(1000, view.getUint16(off, true) || (isScroll ? 6 : 100)));
+    const rotationDegrees = Math.max(-180, Math.min(180, view.getInt16(off + 2, true)));
+    const flags = bytes[off + 4] || 0;
+    const snap = bytes[off + 5] || 0;
+    return {
+      speedPct,
+      rotationDegrees,
+      xySwap: (flags & 1) !== 0,
+      xInvert: (flags & 2) !== 0,
+      yInvert: (flags & 4) !== 0,
+      inertiaEnabled: isScroll && (flags & 8) !== 0,
+      axisSnapMode: snap <= 2 ? snap : 0
+    };
+  };
+  return {
+    cursor: readSlot(0, false),
+    scroll: readSlot(6, true)
+  };
+}
+
+export function encodeTrackballProfileBlob(prof) {
+  const out = new Uint8Array(12);
+  const view = new DataView(out.buffer);
+  const writeSlot = (off, p, isScroll) => {
+    view.setUint16(off, Math.max(1, Math.min(1000, Math.round(Number(p?.speedPct) || (isScroll ? 6 : 100)))), true);
+    view.setInt16(off + 2, Math.max(-180, Math.min(180, Math.round(Number(p?.rotationDegrees) || 0))), true);
+    let flags = 0;
+    if (p?.xySwap) flags |= 1;
+    if (p?.xInvert) flags |= 2;
+    if (p?.yInvert) flags |= 4;
+    if (isScroll && p?.inertiaEnabled) flags |= 8;
+    out[off + 4] = flags;
+    out[off + 5] = Math.max(0, Math.min(2, Number(p?.axisSnapMode) || 0));
+  };
+  writeSlot(0, prof?.cursor, false);
+  writeSlot(6, prof?.scroll, true);
+  return out;
+}
+
+export function decodeGestureBlob(bytes) {
+  const out = [0, 0, 0, 0, 0, 0];
+  if (!bytes || bytes.length < 24) return out;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < 6; i++) {
+    out[i] = view.getUint32(i * 4, true) >>> 0;
+  }
+  return out;
+}
+
+export function encodeGestureBlob(usages = []) {
+  const out = new Uint8Array(24);
+  const view = new DataView(out.buffer);
+  for (let i = 0; i < 6; i++) {
+    view.setUint32(i * 4, (Number(usages[i]) || 0) >>> 0, true);
+  }
+  return out;
+}
 
 export const CS_WRITE_MODE = {
   MEMORY: 0,

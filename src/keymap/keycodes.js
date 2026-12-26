@@ -596,6 +596,8 @@ export function formatBindingZmk(binding) {
     case 'studio_unlock': return '&studio_unlock';
     case 'ball_mode_l': return '&ball_mode_L';
     case 'ball_mode_r': return '&ball_mode_R';
+    case 'ball_gest_l': return '&ball_gest_L';
+    case 'ball_gest_r': return '&ball_gest_R';
     case 'device': {
       const slug = (binding.displayName || `beh_${binding.behaviorId}`).toLowerCase().replace(/[^a-z0-9_]+/g, '_');
       const p1 = binding.param1 ? ` ${binding.param1}` : '';
@@ -670,6 +672,10 @@ export function getBindingDisplay(binding, layers = [], osLayout = 'jis') {
       return { tap: L('L切替', 'L Mode'), hold: 'BALL', badge: 'mouse' };
     case 'ball_mode_r':
       return { tap: L('R切替', 'R Mode'), hold: 'BALL', badge: 'mouse' };
+    case 'ball_gest_l':
+      return { tap: L('Lジェス', 'L Gest'), hold: 'GEST', badge: 'mouse' };
+    case 'ball_gest_r':
+      return { tap: L('Rジェス', 'R Gest'), hold: 'GEST', badge: 'mouse' };
     case 'device':
       return { tap: binding.displayName || `Beh#${binding.behaviorId}`, hold: 'FW', badge: 'macro' };
     case 'raw':
