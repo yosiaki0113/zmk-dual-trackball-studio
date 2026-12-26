@@ -191,6 +191,8 @@ export function classifyBehaviorDetails(details) {
   if (name === 'r-ball mode' || name === 'ball_mode_r') return 'ball_mode_r';
   if (name === 'l-ball gesture' || name === 'ball_gest_l') return 'ball_gest_l';
   if (name === 'r-ball gesture' || name === 'ball_gest_r') return 'ball_gest_r';
+  if (name === 'gesture hold-tap' || name === 'ht_gest') return 'ht_gest';
+  if (name === 'ball mode hold-tap' || name === 'ht_bmode') return 'ht_bmode';
   return 'custom';
 }
 
@@ -242,6 +244,18 @@ export function deviceBindingToAppBinding(devBinding, behaviorCatalog, layers = 
     case 'ball_mode_r': return { type: 'ball_mode_r' };
     case 'ball_gest_l': return { type: 'ball_gest_l' };
     case 'ball_gest_r': return { type: 'ball_gest_r' };
+    case 'ht_gest':
+      return {
+        type: 'ht_gest',
+        ball: devBinding.param1 === 1 ? 1 : 0,
+        key: hidUsageToKeycode(devBinding.param2)
+      };
+    case 'ht_bmode':
+      return {
+        type: 'ht_bmode',
+        ball: devBinding.param1 === 1 ? 1 : 0,
+        key: hidUsageToKeycode(devBinding.param2)
+      };
     case 'kp':
       return { type: 'kp', key: hidUsageToKeycode(devBinding.param1) };
     case 'lt':
@@ -328,6 +342,13 @@ export function appBindingToDeviceBinding(binding, behaviorCatalog, layers = [])
     case 'ball_gest_l':
     case 'ball_gest_r':
       return { behaviorId: beh.id, param1: 0, param2: 0 };
+    case 'ht_gest':
+    case 'ht_bmode':
+      return {
+        behaviorId: beh.id,
+        param1: binding.ball === 1 ? 1 : 0,
+        param2: keycodeToHidUsage(binding.key)
+      };
     case 'kp':
       return { behaviorId: beh.id, param1: keycodeToHidUsage(binding.key), param2: 0 };
     case 'lt':

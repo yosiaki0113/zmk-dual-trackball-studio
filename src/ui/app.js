@@ -578,7 +578,7 @@ export class StudioApp {
 
   assignKeycodeForScope(scope, zmkKeycode) {
     const cur = this.getBindingForScope(scope);
-    const preserveMods = scope === 'macro' || scope === 'gesture' || (cur && (cur.type === 'kp' || cur.type === 'lt'));
+    const preserveMods = scope === 'macro' || scope === 'gesture' || (cur && (cur.type === 'kp' || cur.type === 'lt' || cur.type === 'ht_gest' || cur.type === 'ht_bmode'));
     const curMods = preserveMods ? splitModWrappers(cur?.key || '').mods : [];
     const { mods: pickedMods, base: pickedBase } = splitModWrappers(zmkKeycode);
     const mergedMods = Array.from(new Set([...curMods, ...pickedMods]));
@@ -592,6 +592,8 @@ export class StudioApp {
       this.setBindingForScope(scope, { type: 'lt', layer: cur.layer ?? 1, key: nextKey });
     } else if (cur && cur.type === 'mt') {
       this.setBindingForScope(scope, { type: 'mt', mod: cur.mod || 'LCTRL', key: zmkKeycode });
+    } else if (cur && (cur.type === 'ht_gest' || cur.type === 'ht_bmode')) {
+      this.setBindingForScope(scope, { type: cur.type, ball: cur.ball === 1 ? 1 : 0, key: nextKey });
     } else {
       this.setBindingForScope(scope, { type: 'kp', key: nextKey });
     }
@@ -599,7 +601,7 @@ export class StudioApp {
 
   toggleModWrapperForScope(scope, wrapPrefix) {
     const cur = this.getBindingForScope(scope);
-    if (!cur || (cur.type !== 'kp' && cur.type !== 'lt')) return;
+    if (!cur || (cur.type !== 'kp' && cur.type !== 'lt' && cur.type !== 'ht_gest' && cur.type !== 'ht_bmode')) return;
     // Modifiers can be nested (LC(LS(R))), so toggle one in the full set and rebuild.
     const { mods, base } = splitModWrappers(cur.key || 'A');
     const next = mods.includes(wrapPrefix) ? mods.filter((m) => m !== wrapPrefix) : [...mods, wrapPrefix];
@@ -613,6 +615,8 @@ export class StudioApp {
       case 'kp': this.setBindingForScope(scope, { type: 'kp', key: curKey }); break;
       case 'lt': this.setBindingForScope(scope, { type: 'lt', layer: cur?.layer ?? 1, key: curKey }); break;
       case 'mt': this.setBindingForScope(scope, { type: 'mt', mod: cur?.mod || 'LCTRL', key: curKey }); break;
+      case 'ht_gest': this.setBindingForScope(scope, { type: 'ht_gest', ball: cur?.ball === 1 ? 1 : 0, key: curKey }); break;
+      case 'ht_bmode': this.setBindingForScope(scope, { type: 'ht_bmode', ball: cur?.ball === 1 ? 1 : 0, key: curKey }); break;
       case 'mo': this.setBindingForScope(scope, { type: 'mo', layer: cur?.layer ?? 1 }); break;
       case 'to': this.setBindingForScope(scope, { type: 'to', layer: cur?.layer ?? 0 }); break;
       case 'tog': this.setBindingForScope(scope, { type: 'tog', layer: cur?.layer ?? 1 }); break;
@@ -2116,7 +2120,9 @@ export class StudioApp {
       { id: 'mt', label: L('&mt 修飾長押し', '&mt Mod-tap') },
       { id: 'mo', label: L('&mo 一時レイヤー', '&mo Momentary layer') },
       { id: 'to', label: L('&to レイヤー切替', '&to Switch layer') },
-      { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') }
+      { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') },
+      { id: 'ht_gest', label: L('&ht_gest ジェスチャー長押し', '&ht_gest Gesture hold-tap') },
+      { id: 'ht_bmode', label: L('&ht_bmode 切替長押し', '&ht_bmode Mode hold-tap') }
     ];
 
     const layerSelectHtml = (curLayer) => `
@@ -2126,7 +2132,7 @@ export class StudioApp {
     `;
 
     let extraControls = '';
-    if (binding.type === 'kp' || binding.type === 'lt') {
+    if (binding.type === 'kp' || binding.type === 'lt' || binding.type === 'ht_gest' || binding.type === 'ht_bmode') {
       const keyVal = binding.key || '';
       extraControls += `
         <div class="field">
@@ -2155,6 +2161,18 @@ export class StudioApp {
           <label class="field-label">${this.t('holdMod')}</label>
           <select class="select-input" style="width:100%" data-binding-mod data-scope="${scope}">
             ${MODIFIER_OPTIONS.map((m) => `<option value="${m.code}" ${binding.mod === m.code ? 'selected' : ''}>${L(m.label, m.labelEn || m.label)} (${m.code})</option>`).join('')}
+          </select>
+        </div>
+      `;
+    }
+    if (binding.type === 'ht_gest' || binding.type === 'ht_bmode') {
+      const ballIdx = binding.ball === 1 ? 1 : 0;
+      extraControls += `
+        <div class="field">
+          <label class="field-label">${binding.type === 'ht_gest' ? L('長押し対象トラックボール（ジェスチャー）', 'Hold target trackball (Gesture)') : L('長押し対象トラックボール（カーソル⇔スクロール切替）', 'Hold target trackball (Cursor/Scroll toggle)')}</label>
+          <select class="select-input" style="width:100%" data-binding-ball data-scope="${scope}">
+            <option value="0" ${ballIdx === 0 ? 'selected' : ''}>${L('左トラックボール (L-BALL)', 'Left trackball (L-BALL)')}</option>
+            <option value="1" ${ballIdx === 1 ? 'selected' : ''}>${L('右トラックボール (R-BALL)', 'Right trackball (R-BALL)')}</option>
           </select>
         </div>
       `;
@@ -2356,7 +2374,7 @@ export class StudioApp {
     }
 
     const items = getPickerKeycodes(cat, osLayout);
-    const isKeyBehavior = binding.type === 'kp' || binding.type === 'lt' || binding.type === 'mt';
+    const isKeyBehavior = binding.type === 'kp' || binding.type === 'lt' || binding.type === 'mt' || binding.type === 'ht_gest' || binding.type === 'ht_bmode';
 
     return items.map((item) => {
       const isActive = isKeyBehavior && isPickerKeycodeActive(binding.key, item.code, items);
@@ -3710,6 +3728,14 @@ export class StudioApp {
         const scope = el.dataset.scope || 'key';
         const cur = this.getBindingForScope(scope);
         this.setBindingForScope(scope, { ...cur, mod: e.target.value });
+      });
+    });
+
+    qAll('[data-binding-ball]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const scope = el.dataset.scope || 'key';
+        const cur = this.getBindingForScope(scope);
+        this.setBindingForScope(scope, { ...cur, ball: Number(e.target.value) === 1 ? 1 : 0 });
       });
     });
 

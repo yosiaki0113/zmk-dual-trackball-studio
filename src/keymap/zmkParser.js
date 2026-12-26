@@ -63,6 +63,18 @@ export function parseSingleBinding(rawToken, defines = new Map()) {
     case '&ball_gest_R':
     case '&ball_gest_r':
       return { type: 'ball_gest_r' };
+    case '&ht_gest':
+      return {
+        type: 'ht_gest',
+        ball: Number(args[0]) === 1 ? 1 : 0,
+        key: normalizeKeycode(args.slice(1).join(' ') || 'SPACE')
+      };
+    case '&ht_bmode':
+      return {
+        type: 'ht_bmode',
+        ball: Number(args[0]) === 1 ? 1 : 0,
+        key: normalizeKeycode(args.slice(1).join(' ') || 'SPACE')
+      };
     case '&kp':
       return { type: 'kp', key: normalizeKeycode(args.join(' ') || 'NONE') };
     case '&lt':
