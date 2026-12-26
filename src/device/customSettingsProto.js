@@ -25,8 +25,8 @@ export const GESTURE_DIRECTIONS = [
 
 export function createDefaultTrackballModeProfile(isLeft) {
   return {
-    cursor: { speedPct: 100, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false },
-    scroll: { speedPct: 6, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false }
+    cursor: { speedPct: 100, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false, amlEnabled: !isLeft },
+    scroll: { speedPct: 6, rotationDegrees: 0, xySwap: false, xInvert: Boolean(isLeft), yInvert: true, axisSnapMode: 0, inertiaEnabled: false, amlEnabled: false }
   };
 }
 
@@ -46,6 +46,7 @@ export function decodeTrackballProfileBlob(bytes, isLeft = false) {
       xInvert: (flags & 2) !== 0,
       yInvert: (flags & 4) !== 0,
       inertiaEnabled: isScroll && (flags & 8) !== 0,
+      amlEnabled: !isScroll && (flags & 16) !== 0,
       axisSnapMode: snap <= 2 ? snap : 0
     };
   };
@@ -66,6 +67,7 @@ export function encodeTrackballProfileBlob(prof) {
     if (p?.xInvert) flags |= 2;
     if (p?.yInvert) flags |= 4;
     if (isScroll && p?.inertiaEnabled) flags |= 8;
+    if (!isScroll && p?.amlEnabled) flags |= 16;
     out[off + 4] = flags;
     out[off + 5] = Math.max(0, Math.min(2, Number(p?.axisSnapMode) || 0));
   };

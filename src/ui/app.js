@@ -1193,6 +1193,13 @@ export class StudioApp {
         this.device.tbProf.left = profCfg.left;
         this.device.tbProf.right = profCfg.right;
         this.device.tbProf.dirty = profCfg.dirty;
+        // Keep cursor AML flag in sync with live RIP when default mode is Cursor
+        for (const p of this.device.rip.processors || []) {
+          const side = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0) ? 'left' : 'right';
+          if (!p.xyToScrollEnabled && this.device.tbProf[side]?.cursor) {
+            this.device.tbProf[side].cursor.amlEnabled = Boolean(p.tempLayerEnabled);
+          }
+        }
       } else {
         // Mirror active RIP settings into the active mode slot as fallback
         for (const p of this.device.rip.processors || []) {
@@ -1205,7 +1212,8 @@ export class StudioApp {
             xInvert: Boolean(p.xInvert),
             yInvert: Boolean(p.yInvert),
             axisSnapMode: Number(p.axisSnapMode) || 0,
-            inertiaEnabled: Boolean(p.inertiaEnabled)
+            inertiaEnabled: Boolean(p.inertiaEnabled),
+            amlEnabled: modeKey === 'cursor' && Boolean(p.tempLayerEnabled)
           };
         }
       }
@@ -1303,6 +1311,7 @@ export class StudioApp {
       await client.callRip(subIdx, { setYInvert: { id: procId, invert: Boolean(prof.yInvert), writeMode: wm } });
       await client.callRip(subIdx, { setAxisSnapMode: { id: procId, mode: Number(prof.axisSnapMode) || 0, writeMode: wm } });
       await client.callRip(subIdx, { setInertiaEnabled: { id: procId, enabled: isScroll && Boolean(prof.inertiaEnabled), writeMode: wm } });
+      await client.callRip(subIdx, { setTempLayerEnabled: { id: procId, enabled: !isScroll && Boolean(prof.amlEnabled), writeMode: wm } });
       const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
       if (proc) {
         Object.assign(proc, {
@@ -1314,7 +1323,8 @@ export class StudioApp {
           xInvert: Boolean(prof.xInvert),
           yInvert: Boolean(prof.yInvert),
           axisSnapMode: Number(prof.axisSnapMode) || 0,
-          inertiaEnabled: isScroll && Boolean(prof.inertiaEnabled)
+          inertiaEnabled: isScroll && Boolean(prof.inertiaEnabled),
+          tempLayerEnabled: !isScroll && Boolean(prof.amlEnabled)
         });
       }
       this.device.rip.dirty = true;
@@ -1372,6 +1382,8 @@ export class StudioApp {
         await this.updateRipField(procId, { setAxisSnapMode: { id: procId, mode: patch.axisSnapMode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: patch.axisSnapMode });
       } else if (patch.inertiaEnabled !== undefined) {
         await this.updateRipField(procId, { setInertiaEnabled: { id: procId, enabled: patch.inertiaEnabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: patch.inertiaEnabled });
+      } else if (patch.amlEnabled !== undefined) {
+        await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: Boolean(patch.amlEnabled), writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: Boolean(patch.amlEnabled) });
       }
     } else {
       this.render();
@@ -2856,10 +2868,10 @@ export class StudioApp {
                         ${isCursorTab ? `
                           <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
                             <label class="checkbox-row" style="margin-bottom:6px;">
-                              <input type="checkbox" data-rip-aml-en="${p.id}" ${p.tempLayerEnabled ? 'checked' : ''} />
+                              <input type="checkbox" data-rip-aml-en="${p.id}" data-rip-side="${side}" ${prof.amlEnabled ? 'checked' : ''} />
                               <strong>${L('オートマウスレイヤー (Temp Layer)', 'Auto mouse layer (temp layer)')}</strong>
                             </label>
-                            ${p.tempLayerEnabled ? `
+                            ${prof.amlEnabled ? `
                               <div class="tb-grid-2">
                                 <div class="field">
                                   <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
@@ -4044,8 +4056,9 @@ export class StudioApp {
     qAll('[data-rip-aml-en]').forEach((el) => {
       el.addEventListener('change', (e) => {
         const id = Number(el.dataset.ripAmlEn);
+        const side = el.dataset.ripSide || 'right';
         const enabled = e.target.checked;
-        this.updateRipField(id, { setTempLayerEnabled: { id, enabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: enabled });
+        this.updateTrackballProfileField(id, side, 'cursor', { amlEnabled: enabled });
       });
     });
     qAll('[data-rip-aml-layer]').forEach((el) => {
