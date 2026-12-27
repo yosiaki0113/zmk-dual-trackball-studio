@@ -3323,9 +3323,20 @@ export class StudioApp {
               </div>
             </div>
 
-            <div class="field" style="max-width:220px;">
-              <label class="field-label">${L('タイムアウト (ms)', 'Timeout (ms)')}</label>
-              <input type="number" min="15" max="300" class="num-input" data-combo-prop="timeoutMs" value="${activeCombo.timeoutMs}" />
+            <div class="row-gap" style="align-items:flex-start; flex-wrap:wrap; gap:18px; margin-bottom:12px;">
+              <div class="field" style="width:180px; margin-bottom:0;">
+                <label class="field-label">${L('タイムアウト (ms)', 'Timeout (ms)')}</label>
+                <input type="number" min="15" max="300" class="num-input" data-combo-prop="timeoutMs" value="${activeCombo.timeoutMs}" />
+              </div>
+              <div class="field" style="flex:1; min-width:260px; margin-bottom:0;">
+                <label class="field-label">${L('有効レイヤー (未選択 = 全レイヤーで有効)', 'Active layers (none selected = all layers)')}</label>
+                <div class="mod-toggle-row">
+                  ${this.config.layers.map((l, idx) => {
+                    const active = (activeCombo.layers || []).includes(idx);
+                    return `<button type="button" class="mod-chip ${active ? 'active' : ''}" data-combo-layer-toggle="${idx}">${idx}: ${escapeHtml(l.short)}</button>`;
+                  }).join('')}
+                </div>
+              </div>
             </div>
 
             <div class="field">
@@ -3337,16 +3348,6 @@ export class StudioApp {
               <div class="mini-keyboard">
                 <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
                 <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
-              </div>
-            </div>
-
-            <div class="field">
-              <label class="field-label">${L('有効レイヤー (未選択 = 全レイヤーで有効)', 'Active layers (none selected = all layers)')}</label>
-              <div class="mod-toggle-row">
-                ${this.config.layers.map((l, idx) => {
-                  const active = (activeCombo.layers || []).includes(idx);
-                  return `<button type="button" class="mod-chip ${active ? 'active' : ''}" data-combo-layer-toggle="${idx}">${idx}: ${escapeHtml(l.short)}</button>`;
-                }).join('')}
               </div>
             </div>
 
