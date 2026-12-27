@@ -3,6 +3,7 @@
  */
 
 import { formatBindingZmk } from './keycodes.js';
+import { layoutForKeyCount, rowGroupsOf } from './layout.js';
 import {
   buildProcessorList,
   defaultDivForMode,
@@ -20,16 +21,16 @@ export function sanitizeIdentifier(name, fallback = 'LAYER') {
 }
 
 function formatBindingsGrid(bindings) {
-  const tokens = [];
-  for (let i = 0; i < 40; i++) {
-    tokens.push(formatBindingZmk(bindings[i]));
-  }
+  const layout = layoutForKeyCount(bindings.length);
   const pad = (s, w = 13) => s.padEnd(w, ' ');
-  const row0 = `                ${tokens.slice(0, 5).map((t) => pad(t)).join(' ')}                  ${tokens.slice(5, 10).map((t) => pad(t)).join(' ')}`;
-  const row1 = `                ${tokens.slice(10, 15).map((t) => pad(t)).join(' ')}                  ${tokens.slice(15, 20).map((t) => pad(t)).join(' ')}`;
-  const row2 = `                ${tokens.slice(20, 26).map((t) => pad(t)).join(' ')}    ${tokens.slice(26, 32).map((t) => pad(t)).join(' ')}`;
-  const row3 = `                ${tokens.slice(32, 34).map((t) => pad(t)).join(' ')}                            ${tokens.slice(34, 36).map((t) => pad(t)).join(' ')}    ${tokens.slice(36, 38).map((t) => pad(t)).join(' ')}                            ${tokens.slice(38, 40).map((t) => pad(t)).join(' ')}`;
-  return [row0, row1, row2, row3].map((line) => line.replace(/\s+$/, '')).join('\n');
+  // Every row is written on six columns per half, so keys line up with their physical position.
+  const line = (ids, half) => Array.from({ length: 6 }, (_, col) => {
+    const id = ids.find((i) => layout.keys[i].half === half && layout.keys[i].col === col);
+    return pad(id === undefined ? '' : formatBindingZmk(bindings[id]));
+  }).join(' ');
+  return rowGroupsOf(layout)
+    .map((r) => `                ${line(r.left, 'left')}    ${line(r.right, 'right')}`.replace(/\s+$/, ''))
+    .join('\n');
 }
 
 function generateMacroDts(macro) {

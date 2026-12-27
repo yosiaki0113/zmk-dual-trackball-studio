@@ -1,4 +1,4 @@
-import { KEY_COUNT, KEY_LAYOUT } from '../keymap/layout.js';
+import { ACTIVE_LAYOUT, KEY_COUNT, KEY_LAYOUT, useLayoutForKeyCount } from '../keymap/layout.js';
 import { L, setLang } from '../i18n.js';
 import { TypingTest } from './typingTest.js';
 import {
@@ -2178,10 +2178,10 @@ export class StudioApp {
 
     return `
       <button type="button"
-              class="keycap ${isSelected ? 'selected' : ''} ${isTrans ? 'is-trans' : ''} ${isDirty ? 'is-dirty' : ''}"
+              class="keycap ${keyDef.isEncoder ? 'is-encoder' : ''} ${isSelected ? 'selected' : ''} ${isTrans ? 'is-trans' : ''} ${isDirty ? 'is-dirty' : ''}"
               data-select-key="${keyDef.id}"
               style="grid-column: ${keyDef.col + 1}; grid-row: ${keyDef.row + 1};"
-              title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${escapeHtml(transNote)}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
+              title="#${keyDef.id} (${keyDef.isEncoder ? L('エンコーダーの押し込み', 'Encoder push') : keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${escapeHtml(transNote)}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
         <span class="keycap-idx">${keyDef.id}</span>
         ${isDirty ? `<span class="keycap-dirty-dot" title="${L('未保存の変更', 'Unsaved change')}"></span>` : ''}
         <span class="keycap-tap">${['kp', 'lt', 'mt', 'ht_gest', 'ht_bmode'].includes(effectiveBinding.type) && effectiveBinding.key
@@ -2195,7 +2195,10 @@ export class StudioApp {
   renderKeyboardStage() {
     const leftKeys = KEY_LAYOUT.filter((k) => k.half === 'left').map((k) => this.renderKeycap(k)).join('');
     const rightKeys = KEY_LAYOUT.filter((k) => k.half === 'right').map((k) => this.renderKeycap(k)).join('');
-    const placement = this.config.trackballs?.placement || 'bottom-gap';
+    // Encoders use the inner-upper slot, so balls stay in the bottom row there.
+    const placement = KEY_LAYOUT.some((k) => k.isEncoder)
+      ? 'bottom-gap'
+      : this.config.trackballs?.placement || 'bottom-gap';
 
     // 'bottom-gap': balls sit in the empty space of the bottom row, between the thumb keys
     // (left: between #33 and #34, right: between #37 and #38).
@@ -2499,7 +2502,7 @@ export class StudioApp {
       <div class="editor-grid">
         <div class="panel">
           <div class="panel-title panel-title-key">
-            <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.label})</span>
+            <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.isEncoder ? L('エンコーダーの押し込み', 'Encoder push') : keyDef.label})</span>
             <div class="row-gap" style="width:100%; flex-wrap:wrap; justify-content:space-between;">
               <div class="raw-binding-pill">
                 <input type="text"
@@ -3630,21 +3633,24 @@ export class StudioApp {
   }
 
   // Battery levels of both halves via the firmware's "pyuron_batt" Studio RPC.
-  // Pyuron's right half is the split central (its own level, USB-powered while connected here);
-  // peripheral 0 is the left half (wireless BLE split).
+  // The split central reports its own level (USB-powered while connected here) and peripheral 0 is
+  // the other half. Pyuron's central is the right half, OrthoBall's is the left half.
   renderBatteryPill() {
     const b = this.device.battery;
     if (!b) return '';
     const parts = [];
-    const sideName = (i) => (i === 0 ? L('左', 'L') : `P${i + 1}`);
+    const leftName = L('左', 'L');
+    const rightName = L('右', 'R');
+    const centralIsLeft = ACTIVE_LAYOUT.centralHalf === 'left';
+    const sideName = (i) => (i === 0 ? (centralIsLeft ? rightName : leftName) : `P${i + 1}`);
     (b.peripherals || []).forEach((lvl, i) => parts.push({
       name: sideName(i),
       level: lvl,
       charging: Boolean(b.peripheralsCharging?.[i])
     }));
     if (b.central !== null && b.central !== undefined) {
-      parts.push({
-        name: L('右', 'R'),
+      parts[centralIsLeft ? 'unshift' : 'push']({
+        name: centralIsLeft ? leftName : rightName,
         level: b.central,
         charging: b.centralCharging !== undefined
           ? Boolean(b.centralCharging)
@@ -3667,7 +3673,7 @@ export class StudioApp {
       const label = `${p.name} ${pct === null ? '—' : `${pct}%`}`;
       const title = isCharging
         ? L(`${p.name}: 充電中`, `${p.name}: Charging`)
-        : L('電池残量（左右）。左が「—」のときは、左側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
+        : L('電池残量（左右）。「—」のときは、その側がまだつながっていないか、残量をまだ送っていません。', 'Battery level of each half. "—" means that half is not connected yet or has not reported a level.');
       return `<span class="pill battery-pill ${tone}" title="${escapeHtml(title)}">${icon}<span>${escapeHtml(label)}</span></span>`;
     }).join('');
   }
@@ -3737,7 +3743,7 @@ export class StudioApp {
           <div class="connect-option-grid">
             <button type="button" class="connect-card" data-action="connect-serial" ${!hasSerial || busy ? 'disabled' : ''}>
               <strong class="row-gap">${USB_CABLE_ICON}${L('USBケーブル接続 (Web Serial)', 'USB cable (Web Serial)')}</strong>
-              <span class="muted">${L('USBでPCに繋いでいる場合（右側・親機を接続）', 'When connected to the PC by USB (connect the central half)')}</span>
+              <span class="muted">${L('USBでPCに繋いでいる場合（親機側を接続。Pyuronは右、OrthoBallは左）', 'When connected to the PC by USB (connect the central half: right on Pyuron, left on OrthoBall)')}</span>
               <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
             </button>
             <button type="button" class="connect-card" data-action="connect-ble" ${!isSecure || !hasBle || busy ? 'disabled' : ''}>
@@ -3794,6 +3800,9 @@ export class StudioApp {
   }
 
   render() {
+    // The keymap being edited decides the layout (undo, file import and other keyboards can all change it).
+    useLayoutForKeyCount(this.config.layers[0]?.bindings?.length);
+    if (this.ui.selection.kind === 'key' && !KEY_LAYOUT[this.ui.selection.index]) this.ui.selection.index = 0;
     const osLayout = this.config.meta?.osLayout || 'jis';
 
     let mainBody = '';

@@ -57,7 +57,7 @@ import {
   deviceBindingToAppBinding
 } from '../keymap/hidUsage.js';
 import { formatBindingZmk } from '../keymap/keycodes.js';
-import { KEY_COUNT } from '../keymap/layout.js';
+import { layoutForKeyCount } from '../keymap/layout.js';
 
 // ZMK Studio BLE GATT Service & RPC Characteristic UUIDs
 export const ZMK_STUDIO_SERVICE_UUID = '00000000-0196-6107-c967-c5cfb1c2482a';
@@ -1330,11 +1330,10 @@ export function convertDeviceKeymapToLayers(deviceKeymap, behaviorCatalog) {
 
   rawLayers.forEach((l, idx) => {
     const bindings = [];
-    const count = Math.max(KEY_COUNT, l.bindings?.length || 0);
-    for (let pos = 0; pos < Math.min(KEY_COUNT, count); pos++) {
+    const keyCount = layoutForKeyCount(l.bindings?.length || 0).keys.length;
+    for (let pos = 0; pos < keyCount; pos++) {
       bindings.push(deviceBindingToAppBinding(l.bindings?.[pos], behaviorCatalog, skeleton));
     }
-    while (bindings.length < KEY_COUNT) bindings.push({ type: 'trans' });
     skeleton[idx].bindings = bindings;
   });
 

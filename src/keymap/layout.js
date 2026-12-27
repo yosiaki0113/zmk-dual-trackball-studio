@@ -18,9 +18,7 @@
  *   Right Trackball -> typically placed in inner-upper slot (Right Col 0, Row 0..1) or thumb area
  */
 
-export const KEY_COUNT = 40;
-
-export const KEY_LAYOUT = [
+const PYURON_KEYS = [
   // Row 0 (10 keys: 0..9)
   { id: 0,  half: 'left',  row: 0, col: 0, label: 'L-R0C0', isThumb: false },
   { id: 1,  half: 'left',  row: 0, col: 1, label: 'L-R0C1', isThumb: false },
@@ -70,9 +68,42 @@ export const KEY_LAYOUT = [
   { id: 39, half: 'right', row: 3, col: 5, label: 'R-R3C5', isThumb: true }
 ];
 
-export const ROW_GROUPS = [
-  { row: 0, left: [0, 1, 2, 3, 4], right: [5, 6, 7, 8, 9] },
-  { row: 1, left: [10, 11, 12, 13, 14], right: [15, 16, 17, 18, 19] },
-  { row: 2, left: [20, 21, 22, 23, 24, 25], right: [26, 27, 28, 29, 30, 31] },
-  { row: 3, left: [32, 33, 34, 35], right: [36, 37, 38, 39] }
+// OrthoBall 40 has the same 40 keys plus the push switches of its two encoders,
+// which sit at the inner end of row 1 (positions 15 and 16 in its firmware).
+const ORTHOBALL_KEYS = [
+  ...PYURON_KEYS.slice(0, 15),
+  { half: 'left',  row: 1, col: 5, label: 'L-ENC', isThumb: false, isEncoder: true },
+  { half: 'right', row: 1, col: 0, label: 'R-ENC', isThumb: false, isEncoder: true },
+  ...PYURON_KEYS.slice(15)
+].map((key, id) => ({ ...key, id }));
+
+// centralHalf: the half that is connected to the PC (it reports its own battery level first).
+export const KEYBOARD_LAYOUTS = [
+  { id: 'pyuron', centralHalf: 'right', keys: PYURON_KEYS },
+  { id: 'orthoball40', centralHalf: 'left', keys: ORTHOBALL_KEYS }
 ];
+
+/** Finds the keyboard layout for a number of key positions (40-key layout when unknown). */
+export function layoutForKeyCount(count) {
+  return KEYBOARD_LAYOUTS.find((l) => l.keys.length === count) || KEYBOARD_LAYOUTS[0];
+}
+
+/** Key ids of each row, left half first. */
+export function rowGroupsOf(layout) {
+  return [0, 1, 2, 3].map((row) => {
+    const ids = (half) => layout.keys.filter((k) => k.row === row && k.half === half).map((k) => k.id);
+    return { row, left: ids('left'), right: ids('right') };
+  });
+}
+
+// Layout of the keymap being edited. Updated with useLayoutForKeyCount().
+export let ACTIVE_LAYOUT = KEYBOARD_LAYOUTS[0];
+export let KEY_LAYOUT = ACTIVE_LAYOUT.keys;
+export let KEY_COUNT = KEY_LAYOUT.length;
+
+export function useLayoutForKeyCount(count) {
+  ACTIVE_LAYOUT = layoutForKeyCount(count);
+  KEY_LAYOUT = ACTIVE_LAYOUT.keys;
+  KEY_COUNT = KEY_LAYOUT.length;
+  return ACTIVE_LAYOUT;
+}

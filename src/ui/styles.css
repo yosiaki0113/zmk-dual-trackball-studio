@@ -649,6 +649,10 @@ code {
   overflow: hidden;
 }
 
+.keycap.is-encoder {
+  border-radius: 50%;
+}
+
 .keycap:hover {
   background: var(--bg-key-hover);
   border-color: rgba(0, 113, 227, 0.42);
@@ -745,6 +749,13 @@ code {
   font-size: 8px;
   color: var(--text-muted);
   font-family: var(--font-mono);
+}
+
+.keycap.is-encoder .keycap-idx {
+  left: 0;
+  right: 0;
+  top: 6px;
+  text-align: center;
 }
 
 .keycap.selected .keycap-idx {

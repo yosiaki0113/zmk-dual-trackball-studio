@@ -4,7 +4,7 @@
  */
 
 import { L } from '../i18n.js';
-import { KEY_COUNT } from './layout.js';
+import { layoutForKeyCount } from './layout.js';
 import { normalizeKeycode } from './keycodes.js';
 import { createStandardPreset } from './presets.js';
 
@@ -276,12 +276,13 @@ export function parseZmkKeymap(rawText) {
     const labelMatch = /(?:label|display-name)\s*=\s*"([^"]+)"/.exec(node.body);
     const bindingsMatch = /bindings\s*=\s*<([\s\S]*?)>\s*;/.exec(node.body);
     const parsedBindings = bindingsMatch ? splitBindingsStream(bindingsMatch[1], defines) : [];
-    if (parsedBindings.length !== KEY_COUNT) {
+    const keyCount = layoutForKeyCount(parsedBindings.length).keys.length;
+    if (parsedBindings.length !== keyCount) {
       warnings.push(
-        L(`レイヤー ${idx} (${labelMatch?.[1] || node.name}): バインディング数が ${parsedBindings.length} 個です（40キーに合わせて補正しました）。`, `Layer ${idx} (${labelMatch?.[1] || node.name}): has ${parsedBindings.length} bindings (adjusted to 40 keys).`)
+        L(`レイヤー ${idx} (${labelMatch?.[1] || node.name}): バインディング数が ${parsedBindings.length} 個です（${keyCount}キーに合わせて補正しました）。`, `Layer ${idx} (${labelMatch?.[1] || node.name}): has ${parsedBindings.length} bindings (adjusted to ${keyCount} keys).`)
       );
     }
-    const normalized = Array.from({ length: KEY_COUNT }, (_, k) => parsedBindings[k] || { type: 'trans' });
+    const normalized = Array.from({ length: keyCount }, (_, k) => parsedBindings[k] || { type: 'trans' });
     const rawName = (labelMatch?.[1] || node.name.replace(/_layer$/i, '') || `LAYER_${idx}`).toUpperCase();
     const shortName = rawName.replace(/^LAYER_(\d+)$/i, 'L$1').replace(/^DEFAULT$/i, 'BASE').slice(0, 6);
     return {
