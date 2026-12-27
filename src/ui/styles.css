@@ -2318,6 +2318,19 @@ input[type="checkbox"] {
   padding: 16px;
 }
 
+.panel-title-sticky {
+  position: sticky;
+  top: var(--sticky-top-h, 0px);
+  z-index: 15;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  margin: -12px -12px 14px;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
 .slot-list {
   display: flex;
   flex-direction: column;

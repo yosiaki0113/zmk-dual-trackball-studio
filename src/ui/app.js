@@ -3313,7 +3313,7 @@ export class StudioApp {
         </aside>
         <section class="panel">
           ${activeCombo ? `
-            <div class="panel-title">
+            <div class="panel-title panel-title-sticky">
               <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
               <div class="row-gap">
                 <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
@@ -3425,7 +3425,7 @@ export class StudioApp {
         </aside>
         <section class="panel">
           ${isLiveMacros ? `
-            <div class="panel-title">
+            <div class="panel-title panel-title-sticky">
               <span>${L(`マクロ Slot ${activeMacro.rtSlot}`, `Macro slot ${activeMacro.rtSlot}`)}: ${escapeHtml(activeMacro.name)}</span>
               <div class="row-gap">
                 <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="rt-save-macro" ${!isMacroDirty || this.device.rtMacros.saving ? 'disabled' : ''}>
