@@ -1987,7 +1987,6 @@ export class StudioApp {
               style="grid-column: ${keyDef.col + 1}; grid-row: ${keyDef.row + 1};"
               title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${escapeHtml(transNote)}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
         <span class="keycap-idx">${keyDef.id}</span>
-        ${hasCombo ? '<span class="keycap-combo-dot" title="Combo"></span>' : ''}
         ${isDirty ? `<span class="keycap-dirty-dot" title="${L('未保存の変更', 'Unsaved change')}"></span>` : ''}
         <span class="keycap-tap">${['kp', 'lt', 'mt'].includes(effectiveBinding.type) && effectiveBinding.key
           ? renderModColoredLabel(effectiveBinding.key, osLayout)
@@ -2034,21 +2033,6 @@ export class StudioApp {
           </div>
         </div>
         ${thumbRow}
-        <div class="stage-toolbar">
-          <div class="row-gap">
-            <span>${L('40キー配置 (左20 + 右20 + トラックボール2)', '40-key layout (20 left + 20 right + 2 trackballs)')}</span>
-            <span class="pill"><span class="dot" style="background: var(--amber);"></span> ${L('コンボ登録キー', 'Combo keys')}</span>
-          </div>
-          <div class="row-gap">
-            ${this.device.connected ? `<button type="button" class="btn btn-sm" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>` : ''}
-            <label class="muted">${this.t('ballPlacement')}:</label>
-            <select class="select-input" data-action="ball-placement">
-              <option value="bottom-gap" ${placement === 'bottom-gap' ? 'selected' : ''}>${this.t('bottomGap')}</option>
-              <option value="inner-upper" ${placement === 'inner-upper' ? 'selected' : ''}>${this.t('innerUpper')}</option>
-              <option value="thumb-inner" ${placement === 'thumb-inner' ? 'selected' : ''}>${this.t('thumbInner')}</option>
-            </select>
-          </div>
-        </div>
       </div>
     `;
   }
@@ -3368,6 +3352,7 @@ export class StudioApp {
         <button type="button" class="btn btn-success nav-save-btn" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
           ${this.device.saving ? L('保存中…', 'Saving…') : `💾 ${this.t('saveToKeyboard')}`}
         </button>
+        <button type="button" class="btn btn-sm nav-reload-btn" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
       </div>
     `;
   }

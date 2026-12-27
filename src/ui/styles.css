@@ -251,7 +251,14 @@ code {
 
 .nav-center {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 10px;
+}
+
+.nav-reload-btn {
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
 .nav-center:empty {
