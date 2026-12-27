@@ -1193,12 +1193,26 @@ export class StudioApp {
         this.device.tbProf.left = profCfg.left;
         this.device.tbProf.right = profCfg.right;
         this.device.tbProf.dirty = profCfg.dirty;
-        // Keep cursor AML flag in sync with live RIP when default mode is Cursor
+        // Keep cursor AML flag in sync with live RIP when default mode is Cursor,
+        // and clean up any stale tempLayerEnabled=true left in Flash on a Scroll-default ball.
+        let clearedScrollAml = false;
         for (const p of this.device.rip.processors || []) {
           const side = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0) ? 'left' : 'right';
           if (!p.xyToScrollEnabled && this.device.tbProf[side]?.cursor) {
             this.device.tbProf[side].cursor.amlEnabled = Boolean(p.tempLayerEnabled);
+          } else if (p.xyToScrollEnabled && p.tempLayerEnabled && det.rip.subsystemIndex !== null) {
+            try {
+              await client.callRip(det.rip.subsystemIndex, {
+                setTempLayerEnabled: { id: p.id, enabled: false, writeMode: RIP_WRITE_MODE.MEMORY }
+              });
+              p.tempLayerEnabled = false;
+              clearedScrollAml = true;
+            } catch { /* ignore */ }
           }
+        }
+        if (clearedScrollAml) {
+          this.device.rip.dirty = true;
+          this.scheduleRipAutoSave(200);
         }
       } else {
         // Mirror active RIP settings into the active mode slot as fallback
