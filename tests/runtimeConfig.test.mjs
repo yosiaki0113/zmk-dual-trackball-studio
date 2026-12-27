@@ -5,8 +5,11 @@ import fs from 'node:fs';
 import { ProtoReader, ProtoWriter } from '../src/device/zmkProto.js';
 import {
   CS_WRITE_MODE,
+  createDefaultTrackballModeProfile,
   decodeCustomSettingsResponse,
-  encodeCustomSettingsRequest
+  decodeTrackballProfileBlob,
+  encodeCustomSettingsRequest,
+  encodeTrackballProfileBlob
 } from '../src/device/customSettingsProto.js';
 import {
   RT_COMBO_DISABLED_LAYER_MASK,
@@ -223,4 +226,45 @@ test('ProtoWriter.int32Field encodes -1 as valid 10-byte proto3 two-complement v
   const r = new ProtoReader(bytes);
   assert.equal(r.varint() >>> 3, 4);
   assert.equal(r.int32(), -1);
+});
+
+test('Auto Mouse Layer (AML) is cursor-only in trackball profiles and firmware configs', () => {
+  // 1. Default profiles: L-BALL cursor AML=false, R-BALL cursor AML=true, scroll AML always false
+  const defL = createDefaultTrackballModeProfile(true);
+  const defR = createDefaultTrackballModeProfile(false);
+  assert.equal(defL.cursor.amlEnabled, false);
+  assert.equal(defL.scroll.amlEnabled, false);
+  assert.equal(defR.cursor.amlEnabled, true);
+  assert.equal(defR.scroll.amlEnabled, false);
+
+  // 2. Encoding/decoding preserves cursor AML (bit 4) and strips any scroll AML
+  const blob = encodeTrackballProfileBlob({
+    cursor: { ...defL.cursor, amlEnabled: true },
+    scroll: { ...defL.scroll, amlEnabled: true }
+  });
+  assert.equal(blob.length, 12);
+  assert.equal((blob[4] & 16) !== 0, true, 'cursor slot sets FLAG_AML (bit 4)');
+  assert.equal((blob[10] & 16) !== 0, false, 'scroll slot never sets FLAG_AML');
+  const dec = decodeTrackballProfileBlob(blob, true);
+  assert.equal(dec.cursor.amlEnabled, true);
+  assert.equal(dec.scroll.amlEnabled, false);
+
+  // 3. Firmware files: Pyuron.keymap & behavior_ball_mode_toggle.c invariants
+  const keymapPath = 'G:\\マイドライブ\\AI\\zmk-config-Pyuron\\zmk-config-mypyu\\config\\Pyuron.keymap';
+  const togglePath = 'G:\\マイドライブ\\AI\\zmk-config-Pyuron\\zmk-config-mypyu\\src\\behavior_ball_mode_toggle.c';
+  if (fs.existsSync(keymapPath) && fs.existsSync(togglePath)) {
+    const km = fs.readFileSync(keymapPath, 'utf8');
+    const lBlock = km.match(/trackball_rip_L:\s*trackball_rip_L\s*\{[\s\S]*?\};/)?.[0] || '';
+    const rBlock = km.match(/trackball_rip_R:\s*trackball_rip_R\s*\{[\s\S]*?\};/)?.[0] || '';
+    assert.match(lBlock, /xy-to-scroll-enabled;/, 'L-BALL defaults to scroll');
+    assert.doesNotMatch(lBlock, /temp-layer-enabled;/, 'L-BALL scroll default must NOT enable AML');
+    assert.match(lBlock, /temp-layer = <MOUSE>;/, 'L-BALL target temp-layer is MOUSE (6)');
+    assert.doesNotMatch(rBlock, /xy-to-scroll-enabled;/, 'R-BALL defaults to cursor');
+    assert.match(rBlock, /temp-layer-enabled;/, 'R-BALL cursor default enables AML');
+    assert.match(rBlock, /temp-layer = <MOUSE>;/, 'R-BALL target temp-layer is MOUSE (6)');
+
+    const cSrc = fs.readFileSync(togglePath, 'utf8');
+    const restoreCalls = (cSrc.match(/zmk_input_processor_runtime_set_temp_layer_enabled\(/g) || []).length;
+    assert.ok(restoreCalls >= 4, 'Both 0-param and 1-param toggle behaviors must disable AML on scroll and restore persistent AML on release');
+  }
 });
