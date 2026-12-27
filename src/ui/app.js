@@ -1065,24 +1065,26 @@ export class StudioApp {
         this.device.rip.dirty = false;
       }
 
-      // 2. Runtime Combos (zmk__combos)
-      this.device.rtCombos.supported = det.combos.supported;
-      this.device.rtCombos.subsystemIndex = det.combos.subsystemIndex;
-      if (det.combos.supported && det.combos.subsystemIndex !== null) {
-        const rawCombos = await client.fetchRtCombos(det.combos.subsystemIndex);
+      // 2. Runtime Combos (prefer full-runtime pyuron_combos with editable key_positions; fallback to zmk__combos)
+      const pc = det.pyuronCombos || { supported: false, csSubsystemIndex: null, combosSubsystemIndex: null };
+      if (pc.supported && pc.csSubsystemIndex !== null && pc.combosSubsystemIndex !== null) {
+        this.device.rtCombos.supported = true;
+        this.device.rtCombos.mode = 'pyuron';
+        this.device.rtCombos.csSubsystemIndex = pc.csSubsystemIndex;
+        this.device.rtCombos.subsystemIndex = pc.combosSubsystemIndex;
+        this.device.rtCombos.editablePositions = true;
+        const rawCombos = await client.fetchPyuronCombos(pc.csSubsystemIndex, pc.combosSubsystemIndex);
         this.device.rtCombos.items = rawCombos;
         const osLayout = this.config.meta?.osLayout || 'jis';
         const mappedCombos = rawCombos.map((info) => {
-          const enabled = !((info.layerMask >>> 0) & RT_COMBO_DISABLED_LAYER_MASK);
           const layers = [];
-          if (enabled && info.layerMask !== 0) {
+          if (info.layerMask !== 0) {
             for (let b = 0; b < 31; b++) {
               if ((info.layerMask >>> b) & 1) layers.push(b);
             }
           }
-          const devB = info.binding?.behaviorId ? info.binding : info.dtBinding;
-          const appBinding = devB?.behaviorId
-            ? deviceBindingToAppBinding(devB, this.device.behaviorCatalog, this.config.layers)
+          const appBinding = info.binding?.behaviorId
+            ? deviceBindingToAppBinding(info.binding, this.device.behaviorCatalog, this.config.layers)
             : { type: 'kp', key: 'ESC' };
           const keyLabels = info.keyPositions
             .map((p) => getBindingDisplay(this.config.layers[0]?.bindings?.[p], this.config.layers, osLayout).tap || `#${p}`)
@@ -1094,10 +1096,10 @@ export class StudioApp {
             positions: [...info.keyPositions],
             binding: appBinding,
             timeoutMs: info.timeoutMs || 50,
-            requirePriorIdleMs: info.requirePriorIdleMs ?? -1,
+            requirePriorIdleMs: -1,
             slowRelease: Boolean(info.slowRelease),
             layers,
-            enabled
+            enabled: Boolean(info.enabled)
           };
         });
         this.config.combos = mappedCombos;
@@ -1105,7 +1107,50 @@ export class StudioApp {
           this.ui.editingComboId = mappedCombos[0]?.id || null;
         }
       } else {
-        this.device.rtCombos.items = [];
+        this.device.rtCombos.supported = det.combos.supported;
+        this.device.rtCombos.mode = 'zmk';
+        this.device.rtCombos.csSubsystemIndex = null;
+        this.device.rtCombos.subsystemIndex = det.combos.subsystemIndex;
+        this.device.rtCombos.editablePositions = false;
+        if (det.combos.supported && det.combos.subsystemIndex !== null) {
+          const rawCombos = await client.fetchRtCombos(det.combos.subsystemIndex);
+          this.device.rtCombos.items = rawCombos;
+          const osLayout = this.config.meta?.osLayout || 'jis';
+          const mappedCombos = rawCombos.map((info) => {
+            const enabled = !((info.layerMask >>> 0) & RT_COMBO_DISABLED_LAYER_MASK);
+            const layers = [];
+            if (enabled && info.layerMask !== 0) {
+              for (let b = 0; b < 31; b++) {
+                if ((info.layerMask >>> b) & 1) layers.push(b);
+              }
+            }
+            const devB = info.binding?.behaviorId ? info.binding : info.dtBinding;
+            const appBinding = devB?.behaviorId
+              ? deviceBindingToAppBinding(devB, this.device.behaviorCatalog, this.config.layers)
+              : { type: 'kp', key: 'ESC' };
+            const keyLabels = info.keyPositions
+              .map((p) => getBindingDisplay(this.config.layers[0]?.bindings?.[p], this.config.layers, osLayout).tap || `#${p}`)
+              .join('+');
+            return {
+              id: `rt_combo_${info.index}`,
+              rtIndex: info.index,
+              name: `combo_${info.index} (${keyLabels})`,
+              positions: [...info.keyPositions],
+              binding: appBinding,
+              timeoutMs: info.timeoutMs || 50,
+              requirePriorIdleMs: info.requirePriorIdleMs ?? -1,
+              slowRelease: Boolean(info.slowRelease),
+              layers,
+              enabled
+            };
+          });
+          this.config.combos = mappedCombos;
+          if (!mappedCombos.some((c) => c.id === this.ui.editingComboId)) {
+            this.ui.editingComboId = mappedCombos[0]?.id || null;
+          }
+        } else {
+          this.device.rtCombos.items = [];
+        }
       }
 
       // 3. Runtime Macros (zmk__macros)
@@ -1620,14 +1665,32 @@ export class StudioApp {
           if (lIdx >= 0 && lIdx < 31) layerMask = (layerMask | ((1 << lIdx) >>> 0)) >>> 0;
         }
       }
-      await client.setRtComboField(subIdx, combo.rtIndex, { binding: devB });
-      await client.setRtComboField(subIdx, combo.rtIndex, { timeoutMs: Math.max(15, Number(combo.timeoutMs) || 50) });
-      await client.setRtComboField(subIdx, combo.rtIndex, { requirePriorIdleMs: Number(combo.requirePriorIdleMs ?? -1) });
-      await client.setRtComboField(subIdx, combo.rtIndex, { slowRelease: Boolean(combo.slowRelease) });
-      await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
-      // Re-fetch from device to guarantee UI matches Flash state
-      const refreshed = await client.fetchRtCombos(subIdx);
-      this.device.rtCombos.items = refreshed;
+      if (this.device.rtCombos.mode === 'pyuron' && this.device.rtCombos.csSubsystemIndex !== null) {
+        let pyLayerMask = 0;
+        if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+          for (const lIdx of combo.layers) {
+            if (lIdx >= 0 && lIdx < 31) pyLayerMask = (pyLayerMask | ((1 << lIdx) >>> 0)) >>> 0;
+          }
+        }
+        await client.writePyuronCombo(this.device.rtCombos.csSubsystemIndex, subIdx, combo.rtIndex, {
+          enabled: combo.enabled !== false,
+          slowRelease: Boolean(combo.slowRelease),
+          keyPositions: combo.positions || [0, 1],
+          timeoutMs: Math.max(15, Number(combo.timeoutMs) || 50),
+          layerMask: pyLayerMask,
+          binding: devB
+        }, CS_WRITE_MODE.PERSIST);
+        const refreshed = await client.fetchPyuronCombos(this.device.rtCombos.csSubsystemIndex, subIdx);
+        this.device.rtCombos.items = refreshed;
+      } else {
+        await client.setRtComboField(subIdx, combo.rtIndex, { binding: devB });
+        await client.setRtComboField(subIdx, combo.rtIndex, { timeoutMs: Math.max(15, Number(combo.timeoutMs) || 50) });
+        await client.setRtComboField(subIdx, combo.rtIndex, { requirePriorIdleMs: Number(combo.requirePriorIdleMs ?? -1) });
+        await client.setRtComboField(subIdx, combo.rtIndex, { slowRelease: Boolean(combo.slowRelease) });
+        await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
+        const refreshed = await client.fetchRtCombos(subIdx);
+        this.device.rtCombos.items = refreshed;
+      }
       this.savedBaseline = clone(this.config);
       this.showToast(L(`コンボ #${combo.rtIndex} を実機Flashに保存しました（再ビルド不要・即時有効）`, `Saved combo #${combo.rtIndex} to keyboard flash (active now, no rebuild needed)`));
     } catch (err) {
@@ -1655,15 +1718,34 @@ export class StudioApp {
     this.device.rtCombos.saving = true;
     this.render();
     try {
-      let layerMask = 0;
-      if (!nextEnabled) {
-        layerMask = RT_COMBO_DISABLED_LAYER_MASK;
-      } else if (Array.isArray(combo.layers) && combo.layers.length > 0) {
-        for (const lIdx of combo.layers) {
-          if (lIdx >= 0 && lIdx < 31) layerMask = (layerMask | ((1 << lIdx) >>> 0)) >>> 0;
+      if (this.device.rtCombos.mode === 'pyuron' && this.device.rtCombos.csSubsystemIndex !== null) {
+        const devB = appBindingToDeviceBinding(combo.binding, this.device.behaviorCatalog, this.config.layers)
+          || { behaviorId: 0, param1: 0, param2: 0 };
+        let pyLayerMask = 0;
+        if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+          for (const lIdx of combo.layers) {
+            if (lIdx >= 0 && lIdx < 31) pyLayerMask = (pyLayerMask | ((1 << lIdx) >>> 0)) >>> 0;
+          }
         }
+        await client.writePyuronCombo(this.device.rtCombos.csSubsystemIndex, subIdx, combo.rtIndex, {
+          enabled: nextEnabled,
+          slowRelease: Boolean(combo.slowRelease),
+          keyPositions: combo.positions || [0, 1],
+          timeoutMs: Math.max(15, Number(combo.timeoutMs) || 50),
+          layerMask: pyLayerMask,
+          binding: devB
+        }, CS_WRITE_MODE.PERSIST);
+      } else {
+        let layerMask = 0;
+        if (!nextEnabled) {
+          layerMask = RT_COMBO_DISABLED_LAYER_MASK;
+        } else if (Array.isArray(combo.layers) && combo.layers.length > 0) {
+          for (const lIdx of combo.layers) {
+            if (lIdx >= 0 && lIdx < 31) layerMask = (layerMask | ((1 << lIdx) >>> 0)) >>> 0;
+          }
+        }
+        await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
       }
-      await client.setRtComboField(subIdx, combo.rtIndex, { layerMask });
       this.savedBaseline = clone(this.config);
       this.showToast(
         nextEnabled
@@ -1687,7 +1769,11 @@ export class StudioApp {
     const subIdx = this.device.rtCombos.subsystemIndex;
     if (!client || !this.device.connected || subIdx === null || combo?.rtIndex === undefined) return;
     try {
-      await client.resetRtCombo(subIdx, combo.rtIndex);
+      if (this.device.rtCombos.mode === 'pyuron' && this.device.rtCombos.csSubsystemIndex !== null) {
+        await client.resetPyuronCombo(this.device.rtCombos.csSubsystemIndex, subIdx, combo.rtIndex);
+      } else {
+        await client.resetRtCombo(subIdx, combo.rtIndex);
+      }
       await this.loadCustomRuntimeSubsystems();
       this.showToast(L(`コンボ #${combo.rtIndex} をファームウェア初期値にリセットしました`, `Reset combo #${combo.rtIndex} to firmware defaults`));
     } catch (err) {
@@ -2999,9 +3085,18 @@ export class StudioApp {
     const activeCombo = combos.find((c) => c.id === this.ui.editingComboId) || combos[0] || null;
     const osLayout = this.config.meta?.osLayout || 'jis';
 
+    const editablePos = Boolean(this.device.rtCombos.editablePositions);
     const renderComboMiniHalf = (half, selectedPos) => KEY_LAYOUT.filter((k) => k.half === half).map((k) => {
       const disp = getBindingDisplay(this.config.layers[0]?.bindings?.[k.id], this.config.layers, osLayout);
       const isSelected = selectedPos.has(k.id);
+      if (editablePos) {
+        return `
+          <button type="button" class="mini-key ${isSelected ? 'active' : ''}"
+                  data-combo-pos="${k.id}"
+                  style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; ${isSelected ? '' : 'opacity:0.65;'}"
+                  title="#${k.id} (${escapeHtml(disp.tap || String(k.id))})">${escapeHtml(disp.tap || String(k.id))}</button>
+        `;
+      }
       return `
         <span class="mini-key ${isSelected ? 'active' : ''}"
               style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:default; ${isSelected ? '' : 'opacity:0.55;'}"
@@ -3068,7 +3163,9 @@ export class StudioApp {
 
             <div class="field">
               <label class="field-label">
-                ${L('同時押しキー（ファームウェア定義済み・読み取り専用）', 'Combo keys (defined in firmware, read-only)')}
+                ${editablePos
+                  ? L('同時押しキー（2〜4キーをクリックして選択）', 'Combo keys (click 2–4 keys)')
+                  : L('同時押しキー（新ファームウェア書き込み後に編集可能）', 'Combo keys (editable after flashing updated firmware)')}
               </label>
               <div class="mini-keyboard">
                 <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
@@ -3097,9 +3194,18 @@ export class StudioApp {
                   <div style="font-weight:700; font-size:13px;">${L('現在の出力', 'Current output')}</div>
                   <div class="muted" style="font-family:var(--font-mono);">${escapeHtml(formatBindingZmk(activeCombo.binding))}</div>
                 </div>
+                <div class="raw-binding-pill">
+                  <input type="text"
+                         class="raw-binding-pill-input"
+                         data-raw-binding-input="combo"
+                         value="${escapeHtml(formatBindingZmk(activeCombo.binding))}"
+                         aria-label="${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}"
+                         title="${L('ZMK直接編集 (Raw Devicetree) — 編集してEnterまたは「適用」で反映', 'Edit ZMK directly (raw devicetree) — press Enter or Apply')}" />
+                  <button type="button" class="btn btn-sm raw-binding-pill-btn" data-action="apply-raw-binding" data-scope="combo">${L('適用', 'Apply')}</button>
+                </div>
               </div>
 
-              ${this.renderBindingControls(activeCombo.binding, 'combo')}
+              ${this.renderBindingControls(activeCombo.binding, 'combo', { includeRawEdit: false })}
 
               <div class="inline-picker-box">
                 ${this.renderKeycodePicker(activeCombo.binding, 'combo', osLayout, false)}
@@ -3149,7 +3255,7 @@ export class StudioApp {
               <span>${L(`マクロ Slot ${activeMacro.rtSlot}`, `Macro slot ${activeMacro.rtSlot}`)}: ${escapeHtml(activeMacro.name)}</span>
               <div class="row-gap">
                 <button type="button" class="btn btn-sm btn-success" data-action="rt-save-macro" ${this.device.rtMacros.saving ? 'disabled' : ''}>
-                  ${this.device.rtMacros.saving ? L('保存中…', 'Saving…') : L(`💾 Slot ${activeMacro.rtSlot} を実機Flashへ保存`, `💾 Save slot ${activeMacro.rtSlot} to keyboard flash`)}
+                  ${this.device.rtMacros.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
                 </button>
               </div>
             </div>
@@ -4237,8 +4343,11 @@ export class StudioApp {
           const combo = c.combos.find((x) => x.id === this.ui.editingComboId);
           if (!combo) return;
           const idx = combo.positions.indexOf(pos);
-          if (idx === -1) combo.positions.push(pos);
-          else if (combo.positions.length > 2) combo.positions.splice(idx, 1);
+          if (idx === -1) {
+            if (combo.positions.length < 4) combo.positions.push(pos);
+          } else if (combo.positions.length > 2) {
+            combo.positions.splice(idx, 1);
+          }
           combo.positions.sort((a, b) => a - b);
         });
       });

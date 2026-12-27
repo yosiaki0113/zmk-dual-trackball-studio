@@ -34,15 +34,19 @@ import {
 import {
   CS_WRITE_MODE,
   CUSTOM_SETTINGS_SUBSYSTEM_ID,
+  PYURON_COMBOS_SUBSYSTEM_ID,
+  PYURON_COMBO_SLOTS,
   PYURON_DZ_SUBSYSTEM_ID,
   PYURON_GEST_SUBSYSTEM_ID,
   PYURON_LED_SUBSYSTEM_ID,
   PYURON_TBPROF_SUBSYSTEM_ID,
   decodeCustomSettingsResponse,
   decodeGestureBlob,
+  decodePyuronComboBlob,
   decodeTrackballProfileBlob,
   encodeCustomSettingsRequest,
   encodeGestureBlob,
+  encodePyuronComboBlob,
   encodeTrackballProfileBlob
 } from './customSettingsProto.js';
 import {
@@ -529,9 +533,15 @@ export class ZmkStudioClient {
     const pyuronDz = find(PYURON_DZ_SUBSYSTEM_ID);
     const pyuronTbProf = find(PYURON_TBPROF_SUBSYSTEM_ID);
     const pyuronGest = find(PYURON_GEST_SUBSYSTEM_ID);
+    const pyuronCombos = find(PYURON_COMBOS_SUBSYSTEM_ID);
     return {
       rip: { supported: Boolean(rip), subsystemIndex: rip ? rip.index : null },
       combos: { supported: Boolean(combos), subsystemIndex: combos ? combos.index : null },
+      pyuronCombos: {
+        supported: Boolean(customSettings && pyuronCombos),
+        csSubsystemIndex: customSettings ? customSettings.index : null,
+        combosSubsystemIndex: pyuronCombos ? pyuronCombos.index : null
+      },
       macros: { supported: Boolean(macros), subsystemIndex: macros ? macros.index : null },
       holdtap: { supported: Boolean(holdtap), subsystemIndex: holdtap ? holdtap.index : null },
       layerLed: {
@@ -938,6 +948,37 @@ export class ZmkStudioClient {
   async saveTrackballGestures(csSubsystemIndex, gestSubsystemIndex) {
     return await this.callCustomSettings(csSubsystemIndex, {
       saveSettings: { scope: { customSubsystemIndex: gestSubsystemIndex } }
+    }, 15000);
+  }
+
+  async fetchPyuronCombos(csSubsystemIndex, combosSubsystemIndex) {
+    const items = [];
+    for (let i = 0; i < PYURON_COMBO_SLOTS; i++) {
+      const res = await this.callCustomSettings(csSubsystemIndex, {
+        getSetting: { setting: { customSubsystemIndex: combosSubsystemIndex, key: `c${i}` } }
+      }, 4000);
+      const setting = res.getSetting?.setting || null;
+      items.push(decodePyuronComboBlob(setting?.value?.bytesValue, i));
+    }
+    return items;
+  }
+
+  async writePyuronCombo(csSubsystemIndex, combosSubsystemIndex, index, slot, mode = CS_WRITE_MODE.PERSIST) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: combosSubsystemIndex, key: `c${index}` },
+        value: { bytesValue: encodePyuronComboBlob(slot) },
+        mode
+      }
+    }, 8000);
+  }
+
+  async resetPyuronCombo(csSubsystemIndex, combosSubsystemIndex, index) {
+    await this.callCustomSettings(csSubsystemIndex, {
+      resetSetting: { setting: { customSubsystemIndex: combosSubsystemIndex, key: `c${index}` } }
+    }, 6000);
+    return await this.callCustomSettings(csSubsystemIndex, {
+      saveSettings: { scope: { customSubsystemIndex: combosSubsystemIndex } }
     }, 15000);
   }
 

@@ -11,6 +11,8 @@ export const PYURON_LED_SUBSYSTEM_ID = 'pyuron_led';
 export const PYURON_DZ_SUBSYSTEM_ID = 'pyuron_dz';
 export const PYURON_TBPROF_SUBSYSTEM_ID = 'pyuron_tbprof';
 export const PYURON_GEST_SUBSYSTEM_ID = 'pyuron_gest';
+export const PYURON_COMBOS_SUBSYSTEM_ID = 'pyuron_combos';
+export const PYURON_COMBO_SLOTS = 12;
 
 export const GESTURE_DIRECTIONS = [
   { id: 0, icon: '←', ja: '左', en: 'Left' },
@@ -93,6 +95,63 @@ export function encodeGestureBlob(usages = []) {
   for (let i = 0; i < 8; i++) {
     view.setUint32(i * 4, (Number(usages[i]) || 0) >>> 0, true);
   }
+  return out;
+}
+
+export function decodePyuronComboBlob(bytes, index = 0) {
+  const defPositions = [0, 1];
+  if (!bytes || bytes.length < 24) {
+    return {
+      index,
+      enabled: false,
+      slowRelease: false,
+      keyPositions: defPositions,
+      timeoutMs: 50,
+      layerMask: 0,
+      binding: { behaviorId: 0, param1: 0, param2: 0 }
+    };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const flags = bytes[0] || 0;
+  const posCount = Math.max(2, Math.min(4, bytes[1] || 2));
+  const keyPositions = [];
+  for (let k = 0; k < posCount; k++) {
+    keyPositions.push(bytes[2 + k] || 0);
+  }
+  return {
+    index,
+    enabled: (flags & 1) !== 0,
+    slowRelease: (flags & 2) !== 0,
+    keyPositions,
+    timeoutMs: Math.max(15, Math.min(300, view.getUint16(6, true) || 50)),
+    layerMask: view.getUint32(8, true) >>> 0,
+    binding: {
+      behaviorId: view.getUint32(12, true) >>> 0,
+      param1: view.getUint32(16, true) >>> 0,
+      param2: view.getUint32(20, true) >>> 0
+    }
+  };
+}
+
+export function encodePyuronComboBlob(slot) {
+  const out = new Uint8Array(24);
+  const view = new DataView(out.buffer);
+  let flags = 0;
+  if (slot?.enabled) flags |= 1;
+  if (slot?.slowRelease) flags |= 2;
+  out[0] = flags;
+  const positions = Array.isArray(slot?.keyPositions) && slot.keyPositions.length >= 2
+    ? slot.keyPositions.slice(0, 4)
+    : [0, 1];
+  out[1] = positions.length;
+  for (let k = 0; k < 4; k++) {
+    out[2 + k] = k < positions.length ? (Number(positions[k]) & 0xff) : 0;
+  }
+  view.setUint16(6, Math.max(15, Math.min(300, Math.round(Number(slot?.timeoutMs) || 50))), true);
+  view.setUint32(8, (Number(slot?.layerMask) || 0) >>> 0, true);
+  view.setUint32(12, (Number(slot?.binding?.behaviorId) || 0) >>> 0, true);
+  view.setUint32(16, (Number(slot?.binding?.param1) || 0) >>> 0, true);
+  view.setUint32(20, (Number(slot?.binding?.param2) || 0) >>> 0, true);
   return out;
 }
 
