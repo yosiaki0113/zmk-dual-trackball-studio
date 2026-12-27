@@ -2306,7 +2306,7 @@ export class StudioApp {
       { id: 'to', label: L('&to レイヤー切替', '&to Switch layer') },
       { id: 'tog', label: L('&tog レイヤートグル', '&tog Toggle layer') },
       { id: 'ht_gest', label: L('&ht_gest ジェスチャー長押し', '&ht_gest Gesture hold-tap') },
-      { id: 'ht_bmode', label: L('&ht_bmode 切替長押し', '&ht_bmode Mode hold-tap') }
+      { id: 'ht_bmode', label: L('&ht_bmode スクロール長押し', '&ht_bmode Scroll hold-tap') }
     ];
 
     const layerSelectHtml = (curLayer) => `
@@ -2353,7 +2353,7 @@ export class StudioApp {
       const ballIdx = binding.ball === 1 ? 1 : 0;
       extraControls += `
         <div class="field">
-          <label class="field-label">${binding.type === 'ht_gest' ? L('長押し対象トラックボール（ジェスチャー）', 'Hold target trackball (Gesture)') : L('長押し対象トラックボール（カーソル⇔スクロール切替）', 'Hold target trackball (Cursor/Scroll toggle)')}</label>
+          <label class="field-label">${binding.type === 'ht_gest' ? L('長押し対象トラックボール（ジェスチャー）', 'Hold target trackball (Gesture)') : L('長押し対象トラックボール（スクロール）', 'Hold target trackball (Scroll)')}</label>
           <select class="select-input" style="width:100%" data-binding-ball data-scope="${scope}">
             <option value="0" ${ballIdx === 0 ? 'selected' : ''}>${L('左トラックボール (L-BALL)', 'Left trackball (L-BALL)')}</option>
             <option value="1" ${ballIdx === 1 ? 'selected' : ''}>${L('右トラックボール (R-BALL)', 'Right trackball (R-BALL)')}</option>
@@ -2525,8 +2525,8 @@ export class StudioApp {
             <span class="kc-sub">${s.code}</span>
           </button>
         `),
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the left trackball between Cursor and Scroll.')}"><span class="kc-main">${L('L切替', 'L Mode')}</span><span class="kc-sub">L-BALL</span></button>`,
-        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールのカーソル⇔スクロールを一時切替します。', 'While held, temporarily flips the right trackball between Cursor and Scroll.')}"><span class="kc-main">${L('R切替', 'R Mode')}</span><span class="kc-sub">R-BALL</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_l' ? 'active' : ''}" data-set-behavior="ball_mode_l" data-scope="${scope}" title="${L('押している間、左トラックボールをスクロールモードに切り替えます。', 'While held, switches the left trackball to Scroll mode.')}"><span class="kc-main">${L('Lスクロール', 'L Scroll')}</span><span class="kc-sub">L-SCRL</span></button>`,
+        `<button type="button" class="keycode-btn ${binding.type === 'ball_mode_r' ? 'active' : ''}" data-set-behavior="ball_mode_r" data-scope="${scope}" title="${L('押している間、右トラックボールをスクロールモードに切り替えます。', 'While held, switches the right trackball to Scroll mode.')}"><span class="kc-main">${L('Rスクロール', 'R Scroll')}</span><span class="kc-sub">R-SCRL</span></button>`,
         `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_l' ? 'active' : ''}" data-set-behavior="ball_gest_l" data-scope="${scope}" title="${L('押しながら左トラックボールを転がして8方向ジェスチャー（左/右/下/上/右回転/左回転/左右/右左）を実行します。', 'Hold and roll the left trackball to trigger 8-way gestures (Left/Right/Down/Up/CW/CCW/Left-Right/Right-Left).')}"><span class="kc-main">${L('Lジェス', 'L Gest')}</span><span class="kc-sub">GEST-L</span></button>`,
         `<button type="button" class="keycode-btn ${binding.type === 'ball_gest_r' ? 'active' : ''}" data-set-behavior="ball_gest_r" data-scope="${scope}" title="${L('押しながら右トラックボールを転がして8方向ジェスチャー（左/右/下/上/右回転/左回転/左右/右左）を実行します。', 'Hold and roll the right trackball to trigger 8-way gestures (Left/Right/Down/Up/CW/CCW/Left-Right/Right-Left).')}"><span class="kc-main">${L('Rジェス', 'R Gest')}</span><span class="kc-sub">GEST-R</span></button>`
       ].join('');

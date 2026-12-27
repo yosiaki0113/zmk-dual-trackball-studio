@@ -671,9 +671,9 @@ export function getBindingDisplay(binding, layers = [], osLayout = 'jis') {
     case 'studio_unlock':
       return { tap: 'UNLOCK', hold: 'STUDIO', badge: 'system' };
     case 'ball_mode_l':
-      return { tap: L('L切替', 'L Mode'), hold: 'BALL', badge: 'mouse' };
+      return { tap: L('Lスクロール', 'L Scroll'), hold: 'SCRL', badge: 'mouse' };
     case 'ball_mode_r':
-      return { tap: L('R切替', 'R Mode'), hold: 'BALL', badge: 'mouse' };
+      return { tap: L('Rスクロール', 'R Scroll'), hold: 'SCRL', badge: 'mouse' };
     case 'ball_gest_l':
       return { tap: L('Lジェス', 'L Gest'), hold: 'GEST', badge: 'mouse' };
     case 'ball_gest_r':
@@ -687,7 +687,7 @@ export function getBindingDisplay(binding, layers = [], osLayout = 'jis') {
     case 'ht_bmode':
       return {
         tap: getKeyLabel(binding.key, osLayout),
-        hold: binding.ball === 1 ? L('R切替', 'R Mode') : L('L切替', 'L Mode'),
+        hold: binding.ball === 1 ? L('Rスクロ', 'R Scrl') : L('Lスクロ', 'L Scrl'),
         badge: 'lt'
       };
     case 'device':
