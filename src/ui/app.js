@@ -3117,6 +3117,16 @@ export class StudioApp {
     const comboDisp = activeCombo
       ? getBindingDisplay(activeCombo.binding, this.config.layers, osLayout)
       : null;
+    const baseCombo = activeCombo
+      ? (this.savedBaseline?.combos || []).find((c) => c.id === activeCombo.id)
+      : null;
+    const isComboDirty = Boolean(activeCombo) && (
+      !baseCombo
+      || JSON.stringify(activeCombo.positions || []) !== JSON.stringify(baseCombo.positions || [])
+      || Number(activeCombo.timeoutMs) !== Number(baseCombo.timeoutMs)
+      || JSON.stringify([...(activeCombo.layers || [])].sort((a, b) => a - b)) !== JSON.stringify([...(baseCombo.layers || [])].sort((a, b) => a - b))
+      || formatBindingZmk(activeCombo.binding) !== formatBindingZmk(baseCombo.binding)
+    );
 
     return `
       <div class="split-layout">
@@ -3160,7 +3170,7 @@ export class StudioApp {
               <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
               <div class="row-gap">
                 <button type="button" class="btn btn-sm" data-action="rt-reset-combo">${L('↺ 初期値に戻す', '↺ Reset to defaults')}</button>
-                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-combo" ${this.device.rtCombos.saving ? 'disabled' : ''}>
+                <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="rt-save-combo" ${!isComboDirty || this.device.rtCombos.saving ? 'disabled' : ''}>
                   ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
                 </button>
               </div>
@@ -3239,6 +3249,13 @@ export class StudioApp {
     const activeMacroStep = (activeMacro && activeStepIdx !== null && activeMacro.steps?.[activeStepIdx])
       ? activeMacro.steps[activeStepIdx]
       : null;
+    const baseMacro = activeMacro
+      ? (this.savedBaseline?.macros || []).find((m) => m.id === activeMacro.id)
+      : null;
+    const isMacroDirty = Boolean(activeMacro) && (
+      !baseMacro
+      || JSON.stringify(activeMacro.steps || []) !== JSON.stringify(baseMacro.steps || [])
+    );
 
     return `
       <div class="split-layout">
@@ -3264,7 +3281,7 @@ export class StudioApp {
             <div class="panel-title">
               <span>${L(`マクロ Slot ${activeMacro.rtSlot}`, `Macro slot ${activeMacro.rtSlot}`)}: ${escapeHtml(activeMacro.name)}</span>
               <div class="row-gap">
-                <button type="button" class="btn btn-sm btn-success" data-action="rt-save-macro" ${this.device.rtMacros.saving ? 'disabled' : ''}>
+                <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="rt-save-macro" ${!isMacroDirty || this.device.rtMacros.saving ? 'disabled' : ''}>
                   ${this.device.rtMacros.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
                 </button>
               </div>
