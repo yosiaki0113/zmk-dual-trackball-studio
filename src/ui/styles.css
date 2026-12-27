@@ -261,6 +261,11 @@ code {
   white-space: nowrap;
 }
 
+.key-save-btn {
+  padding: 5px 16px;
+  font-size: 13px;
+}
+
 .nav-center:empty {
   display: none;
 }

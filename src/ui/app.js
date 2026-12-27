@@ -2381,20 +2381,30 @@ export class StudioApp {
     const osLayout = this.config.meta?.osLayout || 'jis';
     const isDirty = this.isKeyDirty(this.ui.activeLayer, keyIdx);
     const snapBinding = isDirty ? this.device.snapshotLayers?.[this.ui.activeLayer]?.bindings?.[keyIdx] : null;
+    const isUnlocked = this.device.connected && this.device.lockState === LOCK_STATE.UNLOCKED;
+    const diffs = isUnlocked ? computeKeymapDiff(this.config.layers, this.device.snapshotLayers) : { totalChanges: 0 };
+    const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
 
     return `
       <div class="editor-grid">
         <div class="panel">
           <div class="panel-title panel-title-key">
             <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.label})</span>
-            <div class="raw-binding-pill">
-              <input type="text"
-                     class="raw-binding-pill-input"
-                     data-raw-binding-input="key"
-                     value="${escapeHtml(formatBindingZmk(binding))}"
-                     title="${L('ZMK直接編集 (Raw Devicetree) — 編集してEnterまたは「適用」で反映', 'Edit ZMK directly (raw devicetree) — press Enter or Apply')}"
-                     aria-label="${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}" />
-              <button type="button" class="btn btn-sm raw-binding-pill-btn" data-action="apply-raw-binding" data-scope="key">${L('適用', 'Apply')}</button>
+            <div class="row-gap" style="flex-wrap:wrap; justify-content:flex-end;">
+              <div class="raw-binding-pill">
+                <input type="text"
+                       class="raw-binding-pill-input"
+                       data-raw-binding-input="key"
+                       value="${escapeHtml(formatBindingZmk(binding))}"
+                       title="${L('ZMK直接編集 (Raw Devicetree) — 編集してEnterまたは「適用」で反映', 'Edit ZMK directly (raw devicetree) — press Enter or Apply')}"
+                       aria-label="${L('ZMK直接編集 (Raw Devicetree)', 'Edit ZMK directly (raw devicetree)')}" />
+                <button type="button" class="btn btn-sm raw-binding-pill-btn" data-action="apply-raw-binding" data-scope="key">${L('適用', 'Apply')}</button>
+              </div>
+              ${isUnlocked ? `
+                <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
+                  ${this.device.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
+                </button>
+              ` : ''}
             </div>
           </div>
           ${isDirty && snapBinding ? `
@@ -3405,6 +3415,7 @@ export class StudioApp {
     return `
       <div class="device-bar device-bar-inline ${barClass}">
           <div class="device-bar-status">
+            <button type="button" class="btn btn-sm nav-reload-btn" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
             <span class="pill">
               <span class="dot" style="background:${isUnlocked ? 'var(--emerald)' : 'var(--amber)'}"></span>
               ${escapeHtml(this.device.name)} (${transportBadge})
@@ -3450,17 +3461,7 @@ export class StudioApp {
 
   // Big save button in the middle of the title row (header) (only while connected and unlocked).
   renderNavSaveButton() {
-    if (!this.device.connected || this.device.lockState !== LOCK_STATE.UNLOCKED) return '<div class="nav-center"></div>';
-    const diffs = computeKeymapDiff(this.config.layers, this.device.snapshotLayers);
-    const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
-    return `
-      <div class="nav-center">
-        <button type="button" class="btn btn-success nav-save-btn" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
-          ${this.device.saving ? L('保存中…', 'Saving…') : `💾 ${this.t('saveToKeyboard')}`}
-        </button>
-        <button type="button" class="btn btn-sm nav-reload-btn" data-action="reload-device">${L('🔄 実機再読込', '🔄 Reload from keyboard')}</button>
-      </div>
-    `;
+    return '<div class="nav-center"></div>';
   }
 
   // Battery levels of both halves via the firmware's "pyuron_batt" Studio RPC.
