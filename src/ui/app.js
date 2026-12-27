@@ -390,6 +390,7 @@ export class StudioApp {
         left: [0, 0, 0, 0, 0, 0, 0, 0],
         right: [0, 0, 0, 0, 0, 0, 0, 0],
         threshold: 40,
+        defaultMask: 0,
         dirty: false,
         saving: false
       }
@@ -1322,7 +1323,10 @@ export class StudioApp {
         this.device.gestures.left = gCfg.left;
         this.device.gestures.right = gCfg.right;
         this.device.gestures.threshold = gCfg.threshold;
+        this.device.gestures.defaultMask = gCfg.defaultMask || 0;
         this.device.gestures.dirty = gCfg.dirty;
+        if (this.device.gestures.defaultMask & 1) this.ui.ripBallTab.left = 'gesture';
+        if (this.device.gestures.defaultMask & 2) this.ui.ripBallTab.right = 'gesture';
       }
 
       this.saveLocal();
@@ -1429,11 +1433,42 @@ export class StudioApp {
     }
   }
 
+  async setGestureDefaultModeBit(side, enabled) {
+    const gs = this.device.gestures;
+    const bit = side === 'left' ? 1 : 2;
+    const prev = gs.defaultMask || 0;
+    const next = enabled ? (prev | bit) : (prev & ~bit);
+    if (prev === next) return;
+    gs.defaultMask = next;
+    if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeTrackballGestureDefaultMask(gs.csSubsystemIndex, gs.gestSubsystemIndex, next, CS_WRITE_MODE.MEMORY);
+        gs.dirty = true;
+        this.scheduleGestAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('ジェスチャーモードの更新に失敗しました', 'Failed to update default gesture mode'));
+      }
+    }
+  }
+
   async switchDefaultBallMode(procId, side, modeKey) {
     const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
-    const isScroll = modeKey === 'scroll';
     this.ui.ripBallTab[side] = modeKey;
-    if (proc && Boolean(proc.xyToScrollEnabled) === isScroll) {
+    if (modeKey === 'gesture') {
+      await this.setGestureDefaultModeBit(side, true);
+      if (proc && proc.tempLayerEnabled) {
+        await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: false, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: false });
+      } else {
+        this.render();
+      }
+      return;
+    }
+    const wasDefaultGest = Boolean((this.device.gestures.defaultMask || 0) & (side === 'left' ? 1 : 2));
+    if (wasDefaultGest) {
+      await this.setGestureDefaultModeBit(side, false);
+    }
+    const isScroll = modeKey === 'scroll';
+    if (!wasDefaultGest && proc && Boolean(proc.xyToScrollEnabled) === isScroll) {
       this.render();
       return;
     }
@@ -2889,10 +2924,11 @@ export class StudioApp {
                 ${procs.map((p) => {
                   const isLeftBall = /l[-_]?ball|left/i.test(p.name || '') || (!/r[-_]?ball|right/i.test(p.name || '') && p.id === 0);
                   const side = isLeftBall ? 'left' : 'right';
-                  const defaultMode = p.xyToScrollEnabled ? 'scroll' : 'cursor';
+                  const isDefaultGesture = Boolean((this.device.gestures.defaultMask || 0) & (isLeftBall ? 1 : 2));
+                  const defaultMode = isDefaultGesture ? 'gesture' : (p.xyToScrollEnabled ? 'scroll' : 'cursor');
                   const activeSubTab = this.ui.ripBallTab?.[side] || defaultMode;
-                  const prof = this.device.tbProf[side]?.[activeSubTab === 'gesture' ? defaultMode : activeSubTab]
-                    || createDefaultTrackballModeProfile(isLeftBall)[defaultMode];
+                  const prof = this.device.tbProf[side]?.[activeSubTab === 'gesture' ? (p.xyToScrollEnabled ? 'scroll' : 'cursor') : activeSubTab]
+                    || createDefaultTrackballModeProfile(isLeftBall)[p.xyToScrollEnabled ? 'scroll' : 'cursor'];
                   const osLayout = this.config.meta?.osLayout || 'jis';
                   const isScrollTab = activeSubTab === 'scroll';
                   const isCursorTab = activeSubTab === 'cursor';
@@ -2913,8 +2949,9 @@ export class StudioApp {
                         <div class="row-gap">
                           <span class="muted" style="font-size:11px;">${L('デフォルト:', 'Default:')}</span>
                           <div class="rip-mode-seg" role="radiogroup" aria-label="${L('デフォルトモード', 'Default mode')}">
-                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'false' : 'true'}" class="rip-mode-btn ${p.xyToScrollEnabled ? '' : 'active'}" data-rip-mode="${p.id}:${side}:cursor">${L('カーソル', 'Cursor')}</button>
-                            <button type="button" role="radio" aria-checked="${p.xyToScrollEnabled ? 'true' : 'false'}" class="rip-mode-btn ${p.xyToScrollEnabled ? 'active' : ''}" data-rip-mode="${p.id}:${side}:scroll">${L('スクロール', 'Scroll')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'cursor' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'cursor' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:cursor">${L('カーソル', 'Cursor')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'scroll' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'scroll' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:scroll">${L('スクロール', 'Scroll')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'gesture' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'gesture' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:gesture" ${this.device.gestures.supported ? '' : 'disabled'}>${L('ジェスチャー', 'Gesture')}</button>
                           </div>
                           <button type="button" class="btn btn-sm" data-rip-reset="${p.id}">${L('初期値に戻す', 'Reset to defaults')}</button>
                         </div>
@@ -2928,7 +2965,7 @@ export class StudioApp {
                           ${L('スクロール設定', 'Scroll')}${defaultMode === 'scroll' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
                         </button>
                         <button type="button" role="tab" aria-selected="${isGestureTab ? 'true' : 'false'}" class="rip-subtab ${isGestureTab ? 'active' : ''}" data-rip-ball-tab="${side}:gesture">
-                          ${L('ジェスチャー', 'Gestures')}
+                          ${L('ジェスチャー', 'Gestures')}${defaultMode === 'gesture' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
                         </button>
                       </div>
 

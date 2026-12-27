@@ -1171,18 +1171,38 @@ export class ZmkStudioClient {
 
   async fetchTrackballGestures(csSubsystemIndex, gestSubsystemIndex) {
     const getOne = async (key) => {
-      const res = await this.callCustomSettings(csSubsystemIndex, {
-        getSetting: { setting: { customSubsystemIndex: gestSubsystemIndex, key } }
-      }, 4000);
-      return res.getSetting?.setting || null;
+      try {
+        const res = await this.callCustomSettings(csSubsystemIndex, {
+          getSetting: { setting: { customSubsystemIndex: gestSubsystemIndex, key } }
+        }, 4000);
+        return res.getSetting?.setting || null;
+      } catch {
+        return null;
+      }
     };
-    const [leftS, rightS, threshS] = await Promise.all([getOne('gest_l'), getOne('gest_r'), getOne('thresh')]);
+    const [leftS, rightS, threshS, defModeS] = await Promise.all([
+      getOne('gest_l'),
+      getOne('gest_r'),
+      getOne('thresh'),
+      getOne('def_mode')
+    ]);
     return {
       left: decodeGestureBlob(leftS?.value?.bytesValue),
       right: decodeGestureBlob(rightS?.value?.bytesValue),
       threshold: Math.max(10, Math.min(200, Number(threshS?.value?.int32Value ?? 40))),
-      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue)
+      defaultMask: (Number(defModeS?.value?.int32Value ?? 0) & 3),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue || defModeS?.hasUnsavedValue)
     };
+  }
+
+  async writeTrackballGestureDefaultMask(csSubsystemIndex, gestSubsystemIndex, mask, mode = CS_WRITE_MODE.MEMORY) {
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: gestSubsystemIndex, key: 'def_mode' },
+        value: { int32Value: (Number(mask) || 0) & 3 },
+        mode
+      }
+    }, 6000);
   }
 
   async writeTrackballGestureList(csSubsystemIndex, gestSubsystemIndex, side, usages, mode = CS_WRITE_MODE.MEMORY) {
