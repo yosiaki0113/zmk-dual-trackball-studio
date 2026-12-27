@@ -1988,7 +1988,7 @@ export class StudioApp {
               title="#${keyDef.id} (${keyDef.label}): ${escapeHtml(formatBindingZmk(binding))}${escapeHtml(transNote)}${isDirty ? L(' [変更あり]', ' [modified]') : ''}">
         <span class="keycap-idx">${keyDef.id}</span>
         ${isDirty ? `<span class="keycap-dirty-dot" title="${L('未保存の変更', 'Unsaved change')}"></span>` : ''}
-        <span class="keycap-tap">${['kp', 'lt', 'mt'].includes(effectiveBinding.type) && effectiveBinding.key
+        <span class="keycap-tap">${['kp', 'lt', 'mt', 'ht_gest', 'ht_bmode'].includes(effectiveBinding.type) && effectiveBinding.key
           ? renderModColoredLabel(effectiveBinding.key, osLayout)
           : escapeHtml(disp.tap)}</span>
         ${disp.hold ? `<span class="keycap-hold badge-${disp.badge}">${escapeHtml(disp.hold)}</span>` : ''}
@@ -2906,12 +2906,12 @@ export class StudioApp {
                             ${GESTURE_DIRECTIONS.map((g) => {
                               const u = this.device.gestures[side]?.[g.id] || 0;
                               const kc = u ? hidUsageToKeycode(u) : '';
-                              const dispLabel = kc ? getKeyLabel(kc, osLayout) : L('未設定', 'None');
+                              const dispHtml = kc ? renderModColoredLabel(kc, osLayout) : escapeHtml(L('未設定', 'None'));
                               const isSel = isEditingThisSide && editG.dir === g.id;
                               return `
                                 <button type="button" class="gesture-slot ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" ${this.device.gestures.supported ? '' : 'disabled'}>
                                   <span class="gesture-dir"><span class="gesture-arrow">${g.icon}</span> ${L(g.ja, g.en)}</span>
-                                  <span class="gesture-key">${escapeHtml(dispLabel)}</span>
+                                  <span class="gesture-key">${dispHtml}</span>
                                 </button>
                               `;
                             }).join('')}
