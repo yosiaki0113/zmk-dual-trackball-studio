@@ -153,6 +153,57 @@ export function checkTransportSupport() {
   return { isSecure, hasSerial, hasBle };
 }
 
+const WIN_BLE_BRIDGE_ORIGIN = 'http://127.0.0.1:3456';
+
+function resolveWinBleBaseUrl() {
+  if (typeof window === 'undefined' || !window.location) return '';
+  const { hostname, protocol } = window.location;
+  if (protocol === 'http:' && (hostname === '127.0.0.1' || hostname === 'localhost')) return '';
+  if (protocol === 'https:' || protocol === 'http:') return WIN_BLE_BRIDGE_ORIGIN;
+  return '';
+}
+
+export async function checkWinBleBridge() {
+  const base = resolveWinBleBaseUrl();
+  if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
+    return { available: false, baseUrl: '' };
+  }
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
+    const res = await fetch(`${base}/api/ble/status`, { cache: 'no-store', signal: ctrl?.signal });
+    if (t) clearTimeout(t);
+    if (!res.ok) return { available: false, baseUrl: '' };
+    const data = await res.json();
+    return { available: Boolean(data?.available), baseUrl: base };
+  } catch {
+    return { available: false, baseUrl: '' };
+  }
+}
+
+export async function listWinBleDevices() {
+  const base = resolveWinBleBaseUrl();
+  const res = await fetch(`${base}/api/ble/devices`, { cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    throw new ZmkRpcError(data?.error || L('Windows Bluetoothデバイスの取得に失敗しました。', 'Failed to list Windows Bluetooth devices.'), 'WIN_BLE_LIST_FAIL');
+  }
+  return Array.isArray(data.devices) ? data.devices : [];
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 export async function checkLocalFirmwareRepo() {
   if (typeof window === 'undefined' || !window.location || window.location.protocol === 'file:') {
     return { available: false };
@@ -405,6 +456,77 @@ export class ZmkStudioClient {
       dev.removeEventListener('gattserverdisconnected', onGattDisc);
       try { await char.stopNotifications(); } catch {}
       try { if (dev.gatt?.connected) dev.gatt.disconnect(); } catch {}
+    };
+
+    return this.label;
+  }
+
+  async connectWinBle(deviceId, fallbackName = 'BLE ZMK Keyboard') {
+    const base = resolveWinBleBaseUrl();
+    const res = await fetch(`${base}/api/ble/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok || !data?.sessionId) {
+      throw new ZmkRpcError(data?.error || L('Windows Bluetoothブリッジ接続に失敗しました。', 'Failed to connect via Windows Bluetooth bridge.'), 'WIN_BLE_CONNECT_FAIL');
+    }
+
+    const sessionId = data.sessionId;
+    this.label = data.name || fallbackName;
+    this.transportType = 'ble';
+    this.connected = true;
+    this._decoder = new FrameDecoder();
+
+    const es = new EventSource(`${base}/api/ble/events?sessionId=${encodeURIComponent(sessionId)}`);
+    let closed = false;
+
+    es.addEventListener('data', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg?.b64) this._handleIncomingBytes(base64ToBytes(msg.b64));
+      } catch { /* ignore */ }
+    });
+
+    es.addEventListener('disconnect', () => {
+      if (closed) return;
+      closed = true;
+      try { es.close(); } catch {}
+      this._stopBatteryMonitor();
+      this.connected = false;
+      this._rejectAllPending(L('Bluetooth接続が切断されました。', 'The Bluetooth connection was lost.'));
+      this.onDisconnect();
+    });
+
+    let writeQueue = Promise.resolve();
+    this._writeFn = (bytes) => {
+      const run = async () => {
+        const wRes = await fetch(`${base}/api/ble/write`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, b64: bytesToBase64(bytes) })
+        });
+        if (!wRes.ok) {
+          const wData = await wRes.json().catch(() => ({}));
+          throw new ZmkRpcError(wData?.error || 'BLE write failed', 'WIN_BLE_WRITE_FAIL');
+        }
+      };
+      writeQueue = writeQueue.then(run, run);
+      return writeQueue;
+    };
+
+    this._closeFn = async () => {
+      if (closed) return;
+      closed = true;
+      try { es.close(); } catch {}
+      try {
+        await fetch(`${base}/api/ble/disconnect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId })
+        });
+      } catch {}
     };
 
     return this.label;

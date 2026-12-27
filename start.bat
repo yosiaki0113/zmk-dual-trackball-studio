@@ -1,7 +1,8 @@
 @echo off
+chcp 65001 >nul
 setlocal
 title ZMK Dual-Trackball Studio Server
-cd /d "%~dp0"
+pushd "%~dp0"
 
 set "NODE_EXE="
 for /f "delims=" %%I in ('where node 2^>nul') do (

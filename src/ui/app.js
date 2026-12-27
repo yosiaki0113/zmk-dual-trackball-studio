@@ -61,8 +61,10 @@ import {
   ZmkStudioClient,
   checkLocalFirmwareRepo,
   checkTransportSupport,
+  checkWinBleBridge,
   computeKeymapDiff,
   convertDeviceKeymapToLayers,
+  listWinBleDevices,
   loadLocalFirmwareRepo,
   syncAndSaveChangesToDevice,
   writeLocalFirmwareComboPositions
@@ -318,6 +320,12 @@ export class StudioApp {
       unsavedOnDevice: false,
       connectModalOpen: false,
       connectError: '',
+      winBle: {
+        available: false,
+        loading: false,
+        devices: [],
+        error: ''
+      },
       showDiffList: false,
       battery: null,
       batteryError: '',
@@ -776,6 +784,27 @@ export class StudioApp {
     }
   }
 
+  async refreshWinBleDevices() {
+    this.device.winBle.loading = true;
+    this.device.winBle.error = '';
+    this.render();
+    try {
+      const st = await checkWinBleBridge();
+      this.device.winBle.available = st.available;
+      if (st.available) {
+        this.device.winBle.devices = await listWinBleDevices();
+      } else {
+        this.device.winBle.devices = [];
+      }
+    } catch (err) {
+      this.device.winBle.error = err?.message || String(err);
+      this.device.winBle.devices = [];
+    } finally {
+      this.device.winBle.loading = false;
+      this.render();
+    }
+  }
+
   async connectDevice(transport = 'serial', options = {}) {
     if (this.device.connecting) return;
     this.device.connecting = true;
@@ -832,15 +861,17 @@ export class StudioApp {
     });
 
     try {
-      const label = transport === 'ble'
-        ? await client.connectBle(options)
-        : await client.connectSerial();
+      const label = transport === 'winble'
+        ? await client.connectWinBle(options.deviceId, options.deviceName)
+        : transport === 'ble'
+          ? await client.connectBle(options)
+          : await client.connectSerial();
 
       this.device.client = client;
       this.device.connected = true;
       this.device.battery = client.battery;
       this.device.batteryError = '';
-      this.device.transportType = transport;
+      this.device.transportType = transport === 'winble' ? 'ble' : transport;
       this.device.name = label;
       this.device.connectModalOpen = false;
 
@@ -3546,6 +3577,9 @@ export class StudioApp {
     if (!this.device.connectModalOpen) return '';
     const { isSecure, hasSerial, hasBle } = checkTransportSupport();
     const busy = this.device.connecting;
+    const wb = this.device.winBle || { available: false, loading: false, devices: [], error: '' };
+    const studioDevices = (wb.devices || []).filter((d) => d.hasStudioService);
+    const otherPairedDevices = (wb.devices || []).filter((d) => !d.hasStudioService);
 
     return `
       <div class="modal-backdrop" data-modal-backdrop>
@@ -3557,10 +3591,34 @@ export class StudioApp {
           <p class="muted">
             ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードに USB または Bluetooth で接続し、設定を読み込んで実機Flashへ保存します。', 'Connect to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> over USB or Bluetooth to load and save settings to flash.')}
           </p>
-          ${!isSecure ? `
-            <div class="info-banner warn">
-              ${L('⚠ 現在', '⚠ This page is open via')} <code>file://</code> ${L('等で開いているため一部ブラウザAPIが制限される場合があります。', 'or similar, so some browser APIs may be restricted.')}
-              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('または GitHub Pages (https://) で開くとUSB・Bluetooth接続がフル利用できます。', 'or GitHub Pages (https://) to use USB and Bluetooth.')}
+          ${wb.available ? `
+            <div class="info-banner" style="margin-bottom:12px;">
+              <div class="row-between" style="margin-bottom:8px;">
+                <strong>📶 ${L('Windows ペアリング済み Bluetooth（プロファイル切替不要）', 'Windows paired Bluetooth (no profile switch needed)')}</strong>
+                <button type="button" class="btn btn-sm" data-action="refresh-winble" ${wb.loading || busy ? 'disabled' : ''}>${wb.loading ? L('検索中…', 'Scanning…') : L('🔄 再検索', '🔄 Rescan')}</button>
+              </div>
+              ${wb.loading
+                ? `<p class="muted" style="margin:0;">${L('Windows にペアリング済みの Bluetooth キーボードを検索中…', 'Scanning paired Windows Bluetooth keyboards…')}</p>`
+                : studioDevices.length > 0
+                  ? `<div class="row-gap" style="flex-wrap:wrap;">
+                      ${studioDevices.map((d) => `
+                        <button type="button" class="btn btn-primary" data-connect-winble="${escapeHtml(d.id)}" data-connect-winble-name="${escapeHtml(d.name || 'Pyuron')}" ${busy ? 'disabled' : ''}>
+                          📶 ${escapeHtml(d.name || 'ZMK Keyboard')}${d.connected ? L('（接続中）', ' (connected)') : ''} に接続
+                        </button>
+                      `).join('')}
+                    </div>`
+                  : otherPairedDevices.length > 0
+                    ? `<p class="muted" style="margin:0 0 6px;">${L('ZMK Studio 対応デバイスが見つかりませんでした（電源ONを確認して再検索してください）。', 'No ZMK Studio device detected yet. Check keyboard power and rescan.')}</p>
+                       <div class="row-gap" style="flex-wrap:wrap;">
+                         ${otherPairedDevices.slice(0, 6).map((d) => `
+                           <button type="button" class="btn btn-sm" data-connect-winble="${escapeHtml(d.id)}" data-connect-winble-name="${escapeHtml(d.name || 'BLE Keyboard')}" ${busy ? 'disabled' : ''}>
+                             ${escapeHtml(d.name || d.id)}
+                           </button>
+                         `).join('')}
+                       </div>`
+                    : `<p class="muted" style="margin:0;">${L('ペアリング済みの Bluetooth LE デバイスが見つかりませんでした。', 'No paired Bluetooth LE devices found.')}</p>`
+              }
+              ${wb.error ? `<p style="color:var(--rose); font-size:12px; margin:6px 0 0;">${escapeHtml(wb.error)}</p>` : ''}
             </div>
           ` : ''}
           <div class="connect-option-grid">
@@ -3582,12 +3640,14 @@ export class StudioApp {
               </button>
             </div>
           ` : ''}
-          ${busy ? `<p class="muted">${L('接続中… ブラウザのデバイス選択ダイアログからキーボードを選んでください。', 'Connecting… Choose the keyboard in the browser\'s device picker.')}</p>` : ''}
+          ${busy ? `<p class="muted">${L('接続中…', 'Connecting…')}</p>` : ''}
           ${this.device.connectError ? `<p style="color:var(--rose); font-size:12px;">${escapeHtml(this.device.connectError)}</p>` : ''}
-          <div class="info-banner" style="margin-bottom:0;">
-            <strong>${L('Bluetooth接続のコツ (Windows):', 'Bluetooth tip (Windows):')}</strong><br/>
-            ${L('Windowsとすでにペアリング済みのプロファイルはChromeの検索一覧に出ないことがあります。その場合はキーボードの空きBTプロファイル（例: <code>BT_SEL 1</code>）へ切り替えてペアリング待機状態にしてから「Bluetooth接続」を押してください。', 'On Windows, an already-paired profile may not appear in Chrome\'s BLE scanner. Switch to an unused BT profile (e.g. <code>BT_SEL 1</code>) so it advertises, then click Bluetooth.')}
-          </div>
+          ${!wb.available ? `
+            <div class="info-banner" style="margin-bottom:0;">
+              <strong>${L('Windows でペアリング済み Bluetooth にそのまま繋ぐには:', 'Connect directly to already-paired Windows Bluetooth:')}</strong><br/>
+              ${L('フォルダ内の <strong>start.bat</strong> を起動しておくと、GitHub Pages 上からでもプロファイル切替なしで Windows 接続済みの <code>Pyuron</code> を1クリック接続できます。', 'Run <strong>start.bat</strong> locally so even GitHub Pages can connect directly to your paired Windows <code>Pyuron</code> keyboard in 1 click without switching profiles.')}
+            </div>
+          ` : ''}
         </div>
       </div>
     `;
@@ -4622,11 +4682,21 @@ export class StudioApp {
         this.device.connectModalOpen = true;
         this.device.connectError = '';
         this.render();
+        this.refreshWinBleDevices();
       });
     });
     q('[data-action="close-connect"]')?.addEventListener('click', () => {
       this.device.connectModalOpen = false;
       this.render();
+    });
+    q('[data-action="refresh-winble"]')?.addEventListener('click', () => this.refreshWinBleDevices());
+    qAll('[data-connect-winble]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.connectDevice('winble', {
+          deviceId: btn.dataset.connectWinble,
+          deviceName: btn.dataset.connectWinbleName
+        });
+      });
     });
     q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice('serial'));
     q('[data-action="connect-ble"]')?.addEventListener('click', () => this.connectDevice('ble'));
