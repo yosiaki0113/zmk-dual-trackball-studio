@@ -3654,7 +3654,7 @@ export class StudioApp {
               </select>
             </label>
             <button type="button" class="btn" data-action="open-import">📥 ${this.t('importBtn')}</button>
-            <button type="button" class="btn" data-goto-tab="export">📤 ${this.t('exportBtn')}</button>
+            <button type="button" class="btn" data-action="export-keymap" title="${L('.keymap ファイルをダウンロード', 'Download .keymap file')}">📤 ${this.t('exportBtn')}</button>
           </div>
         </header>
 
@@ -3664,7 +3664,6 @@ export class StudioApp {
             <button type="button" class="nav-tab ${this.ui.activeTab === 'combos' ? 'active' : ''}" data-goto-tab="combos">${this.t('tabCombos')}</button>
             <button type="button" class="nav-tab ${this.ui.activeTab === 'macros' ? 'active' : ''}" data-goto-tab="macros">${this.t('tabMacros')}</button>
             <button type="button" class="nav-tab ${this.ui.activeTab === 'test' ? 'active' : ''}" data-goto-tab="test">${this.t('tabTest')}</button>
-            <button type="button" class="nav-tab ${this.ui.activeTab === 'export' ? 'active' : ''}" data-goto-tab="export">${this.t('tabExport')}</button>
           </div>
           ${this.renderDeviceBar()}
         </nav>
@@ -4582,6 +4581,11 @@ export class StudioApp {
         ? generateZmkKeymap(this.config, { includeTrackballs: this.ui.includeTrackballsInKeymap })
         : generateZmkConf(this.config);
       this.copyText(code);
+    });
+    q('[data-action="export-keymap"]')?.addEventListener('click', () => {
+      const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
+      this.downloadFile(`${kbName}.keymap`, generateZmkKeymap(this.config, { includeTrackballs: this.ui.includeTrackballsInKeymap }));
+      this.showToast(L(`${kbName}.keymap をエクスポートしました`, `Exported ${kbName}.keymap`));
     });
     q('[data-action="download-active"]')?.addEventListener('click', () => {
       const kbName = this.config.meta?.keyboardName || 'dual_trackball_40';
