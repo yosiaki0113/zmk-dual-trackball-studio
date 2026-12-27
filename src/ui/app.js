@@ -371,6 +371,8 @@ export class StudioApp {
         dzSubsystemIndex: null,
         left: 0,
         right: 0,
+        accelLeft: 0,
+        accelRight: 0,
         dirty: false,
         saving: false
       },
@@ -387,8 +389,8 @@ export class StudioApp {
         supported: false,
         csSubsystemIndex: null,
         gestSubsystemIndex: null,
-        left: [0, 0, 0, 0, 0, 0, 0, 0],
-        right: [0, 0, 0, 0, 0, 0, 0, 0],
+        left: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        right: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         threshold: 40,
         stopDelayMs: 140,
         defaultMask: 0,
@@ -1262,6 +1264,8 @@ export class StudioApp {
         const dzCfg = await client.fetchDeadzoneConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex);
         this.device.deadzone.left = dzCfg.left;
         this.device.deadzone.right = dzCfg.right;
+        this.device.deadzone.accelLeft = dzCfg.accelLeft ?? 0;
+        this.device.deadzone.accelRight = dzCfg.accelRight ?? 0;
         this.device.deadzone.dirty = dzCfg.dirty;
       }
 
@@ -1355,6 +1359,24 @@ export class StudioApp {
         this.scheduleDeadzoneAutoSave();
       } catch (err) {
         this.showToast(err?.message || L('デッドゾーンの変更に失敗しました', 'Failed to update deadzone'));
+      }
+    }
+    this.render();
+  }
+
+  async updateAccel(side, rawValue) {
+    const dz = this.device.deadzone;
+    const val = Math.max(0, Math.min(100, Math.round(Number(rawValue) || 0)));
+    const key = side === 'left' ? 'accel_l' : 'accel_r';
+    if (side === 'left') dz.accelLeft = val;
+    else dz.accelRight = val;
+    if (this.device.connected && dz.supported && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, key, val, CS_WRITE_MODE.MEMORY);
+        dz.dirty = true;
+        this.scheduleDeadzoneAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('加速度の変更に失敗しました', 'Failed to update acceleration'));
       }
     }
     this.render();
@@ -3030,10 +3052,18 @@ export class StudioApp {
                           ${isScrollTab ? `
                             <div class="field">
                               <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールを弾いたあと、指を離しても滑らかにスクロールが続いて徐々に止まります。', 'Continues scrolling smoothly with momentum after flicking the ball.')}">${L('慣性スクロール', 'Inertial scrolling')}</label>
-                              <label class="checkbox-row tb-tip" style="margin-top:6px;" data-tip="${L('ONにすると弾いた勢いに応じて慣性スクロールが発生します。', 'Enable inertial scrolling momentum.')}">
-                                <input type="checkbox" data-rip-inertia="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.inertiaEnabled ? 'checked' : ''} />
-                                <span>${L(`慣性ON (減衰 ${p.inertiaDecayPercent}%)`, `Inertia on (decay ${p.inertiaDecayPercent}%)`)}</span>
-                              </label>
+                              <div class="row-gap" style="margin-top:6px; flex-wrap:wrap;">
+                                <label class="checkbox-row tb-tip" data-tip="${L('ONにすると弾いた勢いに応じて慣性スクロールが発生します。', 'Enable inertial scrolling momentum.')}">
+                                  <input type="checkbox" data-rip-inertia="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.inertiaEnabled ? 'checked' : ''} />
+                                  <span>${L('慣性ON', 'Inertia ON')}</span>
+                                </label>
+                                ${prof.inertiaEnabled ? `
+                                  <label class="row-gap tb-tip" style="font-size:11.5px;" data-tip="${L('慣性スクロールの減衰率（1〜99%）。値が小さいほど長く滑り、大きいほど早く止まります（目安: 5〜20%）。', 'Inertia decay rate (1–99%). Lower = glides longer, higher = stops sooner (typical: 5–20%).')}">
+                                    <span class="muted tb-tip-label">${L('減衰(%):', 'Decay (%):')}</span>
+                                    <input type="number" min="1" max="99" step="1" class="num-input" style="width:62px; padding:3px 6px;" data-rip-inertia-decay="${p.id}" value="${p.inertiaDecayPercent || 8}" />
+                                  </label>
+                                ` : ''}
+                              </div>
                             </div>
                           ` : `
                             <div class="field">
@@ -3045,6 +3075,19 @@ export class StudioApp {
                             </div>
                           `}
                         </div>
+
+                        ${isCursorTab ? `
+                          <div class="tb-grid-2">
+                            <div class="field">
+                              <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールを速く転がすほどカーソル移動量を自動で加速します（0=無効、目安: 20〜60）。ゆっくり動かすと精密操作のままです。', 'Boosts cursor speed on fast flicks while keeping slow movements precise (0 = off, typical: 20–60).')}">${L('加速度 (0=無効〜100)', 'Acceleration (0=off–100)')}</label>
+                              <input type="number" min="0" max="100" step="5" class="num-input"
+                                     data-rip-accel="${side}"
+                                     value="${isLeftBall ? (this.device.deadzone.accelLeft ?? 0) : (this.device.deadzone.accelRight ?? 0)}"
+                                     ${this.device.deadzone.supported ? '' : 'disabled'} />
+                            </div>
+                            <div class="field"></div>
+                          </div>
+                        ` : ''}
 
                         ${isCursorTab ? `
                           <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
@@ -3104,7 +3147,9 @@ export class StudioApp {
                                 L('時計回り（右回転）に回したときに実行するキーを設定します。', 'Key triggered by rolling clockwise.'),
                                 L('反時計回り（左回転）に回したときに実行するキーを設定します。', 'Key triggered by rolling counter-clockwise.'),
                                 L('左へ転がしてすぐ右へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling left then immediately right.'),
-                                L('右へ転がしてすぐ左へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling right then immediately left.')
+                                L('右へ転がしてすぐ左へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling right then immediately left.'),
+                                L('右方向へすばやく2回続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking right twice quickly.'),
+                                L('左方向へすばやく2回続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking left twice quickly.')
                               ];
                               return `
                                 <button type="button" class="gesture-slot tb-tip ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" data-tip="${dirTips[g.id] || ''}" ${this.device.gestures.supported ? '' : 'disabled'}>
@@ -4321,6 +4366,18 @@ export class StudioApp {
     qAll('[data-rip-inertia]').forEach((el) => {
       el.addEventListener('change', (e) => {
         this.updateTrackballProfileField(Number(el.dataset.ripInertia), el.dataset.ripSide, el.dataset.ripModeKey, { inertiaEnabled: e.target.checked });
+      });
+    });
+    qAll('[data-rip-inertia-decay]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        const id = Number(el.dataset.ripInertiaDecay);
+        const val = Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 8)));
+        this.updateRipField(id, { setInertiaDecay: { id, decayPercent: val, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaDecayPercent: val });
+      });
+    });
+    qAll('[data-rip-accel]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        this.updateAccel(el.dataset.ripAccel, e.target.value);
       });
     });
     qAll('[data-rip-aml-en]').forEach((el) => {

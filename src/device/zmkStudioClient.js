@@ -42,10 +42,12 @@ import {
   PYURON_TBPROF_SUBSYSTEM_ID,
   decodeCustomSettingsResponse,
   decodeGestureBlob,
+  decodeGestureExtBlob,
   decodePyuronComboBlob,
   decodeTrackballProfileBlob,
   encodeCustomSettingsRequest,
   encodeGestureBlob,
+  encodeGestureExtBlob,
   encodePyuronComboBlob,
   encodeTrackballProfileBlob
 } from './customSettingsProto.js';
@@ -1108,16 +1110,27 @@ export class ZmkStudioClient {
 
   async fetchDeadzoneConfig(csSubsystemIndex, dzSubsystemIndex) {
     const getOne = async (key) => {
-      const res = await this.callCustomSettings(csSubsystemIndex, {
-        getSetting: { setting: { customSubsystemIndex: dzSubsystemIndex, key } }
-      }, 4000);
-      return res.getSetting?.setting || null;
+      try {
+        const res = await this.callCustomSettings(csSubsystemIndex, {
+          getSetting: { setting: { customSubsystemIndex: dzSubsystemIndex, key } }
+        }, 4000);
+        return res.getSetting?.setting || null;
+      } catch {
+        return null;
+      }
     };
-    const [leftS, rightS] = await Promise.all([getOne('dz_l'), getOne('dz_r')]);
+    const [leftS, rightS, accelLS, accelRS] = await Promise.all([
+      getOne('dz_l'),
+      getOne('dz_r'),
+      getOne('accel_l'),
+      getOne('accel_r')
+    ]);
     return {
       left: Math.max(0, Math.min(200, Number(leftS?.value?.int32Value ?? 0))),
       right: Math.max(0, Math.min(200, Number(rightS?.value?.int32Value ?? 0))),
-      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue)
+      accelLeft: Math.max(0, Math.min(100, Number(accelLS?.value?.int32Value ?? 0))),
+      accelRight: Math.max(0, Math.min(100, Number(accelRS?.value?.int32Value ?? 0))),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || accelLS?.hasUnsavedValue || accelRS?.hasUnsavedValue)
     };
   }
 
@@ -1180,20 +1193,22 @@ export class ZmkStudioClient {
         return null;
       }
     };
-    const [leftS, rightS, threshS, defModeS, stopMsS] = await Promise.all([
+    const [leftS, rightS, leftExtS, rightExtS, threshS, defModeS, stopMsS] = await Promise.all([
       getOne('gest_l'),
       getOne('gest_r'),
+      getOne('gest_l2'),
+      getOne('gest_r2'),
       getOne('thresh'),
       getOne('def_mode'),
       getOne('stop_ms')
     ]);
     return {
-      left: decodeGestureBlob(leftS?.value?.bytesValue),
-      right: decodeGestureBlob(rightS?.value?.bytesValue),
+      left: [...decodeGestureBlob(leftS?.value?.bytesValue), ...decodeGestureExtBlob(leftExtS?.value?.bytesValue)],
+      right: [...decodeGestureBlob(rightS?.value?.bytesValue), ...decodeGestureExtBlob(rightExtS?.value?.bytesValue)],
       threshold: Math.max(10, Math.min(200, Number(threshS?.value?.int32Value ?? 40))),
       defaultMask: (Number(defModeS?.value?.int32Value ?? 0) & 3),
       stopDelayMs: Math.max(30, Math.min(1000, Number(stopMsS?.value?.int32Value ?? 140))),
-      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue || defModeS?.hasUnsavedValue || stopMsS?.hasUnsavedValue)
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || leftExtS?.hasUnsavedValue || rightExtS?.hasUnsavedValue || threshS?.hasUnsavedValue || defModeS?.hasUnsavedValue || stopMsS?.hasUnsavedValue)
     };
   }
 
@@ -1220,13 +1235,26 @@ export class ZmkStudioClient {
 
   async writeTrackballGestureList(csSubsystemIndex, gestSubsystemIndex, side, usages, mode = CS_WRITE_MODE.MEMORY) {
     const key = side === 'left' ? 'gest_l' : 'gest_r';
-    return await this.callCustomSettings(csSubsystemIndex, {
+    const extKey = side === 'left' ? 'gest_l2' : 'gest_r2';
+    const res = await this.callCustomSettings(csSubsystemIndex, {
       writeSetting: {
         setting: { customSubsystemIndex: gestSubsystemIndex, key },
         value: { bytesValue: encodeGestureBlob(usages) },
         mode
       }
     }, 6000);
+    try {
+      await this.callCustomSettings(csSubsystemIndex, {
+        writeSetting: {
+          setting: { customSubsystemIndex: gestSubsystemIndex, key: extKey },
+          value: { bytesValue: encodeGestureExtBlob(usages) },
+          mode
+        }
+      }, 6000);
+    } catch {
+      // Older firmware without gest_l2/gest_r2 still saves the base 8 slots cleanly
+    }
+    return res;
   }
 
   async writeTrackballGestureThreshold(csSubsystemIndex, gestSubsystemIndex, threshold, mode = CS_WRITE_MODE.MEMORY) {
