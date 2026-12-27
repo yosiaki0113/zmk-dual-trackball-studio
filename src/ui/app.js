@@ -2965,24 +2965,24 @@ export class StudioApp {
                           <strong>#${p.id}: ${escapeHtml(p.name || `Processor ${p.id}`)}</strong>
                         </div>
                         <div class="row-gap">
-                          <span class="muted" style="font-size:11px;">${L('デフォルト:', 'Default:')}</span>
+                          <span class="muted tb-tip" style="font-size:11px;" data-tip="${L('キーを押していない通常時のトラックボール動作モードを選びます。', 'Default trackball mode when no modifier/toggle key is held.')}">${L('デフォルト:', 'Default:')}</span>
                           <div class="rip-mode-seg" role="radiogroup" aria-label="${L('デフォルトモード', 'Default mode')}">
-                            <button type="button" role="radio" aria-checked="${defaultMode === 'cursor' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'cursor' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:cursor">${L('カーソル', 'Cursor')}</button>
-                            <button type="button" role="radio" aria-checked="${defaultMode === 'scroll' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'scroll' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:scroll">${L('スクロール', 'Scroll')}</button>
-                            <button type="button" role="radio" aria-checked="${defaultMode === 'gesture' ? 'true' : 'false'}" class="rip-mode-btn ${defaultMode === 'gesture' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:gesture" ${this.device.gestures.supported ? '' : 'disabled'}>${L('ジェスチャー', 'Gesture')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'cursor' ? 'true' : 'false'}" class="rip-mode-btn tb-tip ${defaultMode === 'cursor' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:cursor" data-tip="${L('通常時はマウスカーソル移動として動作します。', 'Moves the mouse cursor by default.')}">${L('カーソル', 'Cursor')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'scroll' ? 'true' : 'false'}" class="rip-mode-btn tb-tip ${defaultMode === 'scroll' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:scroll" data-tip="${L('通常時は縦横スクロールとして動作します。', 'Scrolls vertically and horizontally by default.')}">${L('スクロール', 'Scroll')}</button>
+                            <button type="button" role="radio" aria-checked="${defaultMode === 'gesture' ? 'true' : 'false'}" class="rip-mode-btn tb-tip ${defaultMode === 'gesture' ? 'active' : ''}" data-rip-mode="${p.id}:${side}:gesture" data-tip="${L('通常時はボールを転がすだけで8方向ジェスチャーが発動します。', 'Triggers 8-way gestures directly by rolling the ball.')}" ${this.device.gestures.supported ? '' : 'disabled'}>${L('ジェスチャー', 'Gesture')}</button>
                           </div>
-                          <button type="button" class="btn btn-sm" data-rip-reset="${p.id}">${L('初期値に戻す', 'Reset to defaults')}</button>
+                          <button type="button" class="btn btn-sm tb-tip" data-rip-reset="${p.id}" data-tip="${L('このトラックボールの速度・回転・反転・AML等をファームウェア初期値へ戻します。', 'Resets this trackball to firmware default settings.')}">${L('初期値に戻す', 'Reset to defaults')}</button>
                         </div>
                       </div>
 
                       <div class="rip-subtabs" role="tablist">
-                        <button type="button" role="tab" aria-selected="${isCursorTab ? 'true' : 'false'}" class="rip-subtab ${isCursorTab ? 'active' : ''}" data-rip-ball-tab="${side}:cursor">
+                        <button type="button" role="tab" aria-selected="${isCursorTab ? 'true' : 'false'}" class="rip-subtab tb-tip ${isCursorTab ? 'active' : ''}" data-rip-ball-tab="${side}:cursor" data-tip="${L('カーソル移動時の速度・角度・反転・デッドゾーン・オートマウスレイヤーを設定します。', 'Configure speed, rotation, invert, deadzone, and Auto Mouse Layer for Cursor mode.')}">
                           ${L('カーソル設定', 'Cursor')}${defaultMode === 'cursor' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
                         </button>
-                        <button type="button" role="tab" aria-selected="${isScrollTab ? 'true' : 'false'}" class="rip-subtab ${isScrollTab ? 'active' : ''}" data-rip-ball-tab="${side}:scroll">
+                        <button type="button" role="tab" aria-selected="${isScrollTab ? 'true' : 'false'}" class="rip-subtab tb-tip ${isScrollTab ? 'active' : ''}" data-rip-ball-tab="${side}:scroll" data-tip="${L('スクロール時の速度・角度・反転・軸スナップ・慣性スクロールを設定します。', 'Configure speed, rotation, invert, axis snap, and inertia for Scroll mode.')}">
                           ${L('スクロール設定', 'Scroll')}${defaultMode === 'scroll' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
                         </button>
-                        <button type="button" role="tab" aria-selected="${isGestureTab ? 'true' : 'false'}" class="rip-subtab ${isGestureTab ? 'active' : ''}" data-rip-ball-tab="${side}:gesture">
+                        <button type="button" role="tab" aria-selected="${isGestureTab ? 'true' : 'false'}" class="rip-subtab tb-tip ${isGestureTab ? 'active' : ''}" data-rip-ball-tab="${side}:gesture" data-tip="${L('8方向ジェスチャー（左/右/下/上/右回転/左回転/左右/右左）の割当てキーと感度を設定します。', 'Configure 8-way gesture key bindings, sensitivity, and stop delay.')}">
                           ${L('ジェスチャー', 'Gestures')}${defaultMode === 'gesture' ? ` <span class="rip-def-dot" title="${L('デフォルト', 'Default')}"></span>` : ''}
                         </button>
                       </div>
@@ -2990,21 +2990,19 @@ export class StudioApp {
                       ${!isGestureTab ? `
                         <div class="tb-grid-2">
                           <div class="field numpad-anchor">
-                            <label class="field-label">${L('速度 (%)', 'Speed (%)')}</label>
+                            <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールの移動感度（1%〜1000%、100%＝標準）。スクロールは 5〜15% 程度が目安です。クリックで電卓パッドが開きます。', 'Movement speed (1–1000%, 100% = raw). 5–15% is typical for scrolling. Click to open numpad.')}">${L('速度 (%)', 'Speed (%)')}</label>
                             <div class="pct-row">
                               <input type="text" inputmode="numeric" class="num-input" data-rip-pct="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
-                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : prof.speedPct}"
-                                     title="${L('1% 〜 1000% の整数で指定します（100% = 標準）。クリックで電卓パッドが開きます。', 'Integer from 1% to 1000% (100% = raw speed). Click to open the number pad.')}" />
+                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : prof.speedPct}" />
                               <span class="pct-unit">%</span>
                             </div>
                             ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'speed') : ''}
                           </div>
                           <div class="field numpad-anchor">
-                            <label class="field-label">${L('回転角度 (°)', 'Rotation (°)')}</label>
+                            <label class="field-label tb-tip tb-tip-label" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。水平に動かして斜めに進むときに調整します。', 'Rotates sensor axes (-180° to 180°) to match your hand/ball angle.')}">${L('回転角度 (°)', 'Rotation (°)')}</label>
                             <div class="pct-row">
                               <input type="text" inputmode="numeric" class="num-input" data-rip-rot="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
-                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(prof.rotationDegrees) || 0)}"
-                                     title="${L('-180° 〜 180° の整数で指定します。クリックで電卓パッドが開きます。', 'Integer from -180° to 180°. Click to open the number pad.')}" />
+                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(prof.rotationDegrees) || 0)}" />
                               <span class="pct-unit">°</span>
                             </div>
                             ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'rot') : ''}
@@ -3012,17 +3010,17 @@ export class StudioApp {
                         </div>
 
                         <div class="field">
-                          <label class="field-label">${L('軸反転 (即時反映)', 'Axis invert (applied instantly)')}</label>
+                          <label class="field-label tb-tip tb-tip-label" data-tip="${L('トラックボールの移動方向を入れ替えたり反転したりします（変更は即時反映）。', 'Swap or invert trackball X/Y movement axes (applied immediately).')}">${L('軸反転 (即時反映)', 'Axis invert (applied instantly)')}</label>
                           <div class="row-gap">
-                            <label class="checkbox-row"><input type="checkbox" data-rip-swap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xySwap ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
-                            <label class="checkbox-row"><input type="checkbox" data-rip-invx="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xInvert ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
-                            <label class="checkbox-row"><input type="checkbox" data-rip-invy="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.yInvert ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
+                            <label class="checkbox-row tb-tip" data-tip="${L('横方向（X）と縦方向（Y）を入れ替えます。', 'Swaps horizontal (X) and vertical (Y) axes.')}"><input type="checkbox" data-rip-swap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xySwap ? 'checked' : ''} /> ${L('X/Y入替', 'Swap X/Y')}</label>
+                            <label class="checkbox-row tb-tip" data-tip="${L('左右（X軸）の動きを反転します。', 'Inverts left/right (X axis) movement.')}"><input type="checkbox" data-rip-invx="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.xInvert ? 'checked' : ''} /> ${L('X反転', 'Invert X')}</label>
+                            <label class="checkbox-row tb-tip" data-tip="${L('上下（Y軸）の動きを反転します（ナチュラルスクロール切替にも使用）。', 'Inverts up/down (Y axis) movement (also useful for natural scrolling).')}"><input type="checkbox" data-rip-invy="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.yInvert ? 'checked' : ''} /> ${L('Y反転', 'Invert Y')}</label>
                           </div>
                         </div>
 
                         <div class="tb-grid-2">
                           <div class="field">
-                            <label class="field-label">${L('軸スナップ', 'Axis snap')}</label>
+                            <label class="field-label tb-tip tb-tip-label" data-tip="${L('斜めブレを抑えて水平（X軸）または垂直（Y軸）へ真っ直ぐ動かしやすくします。', 'Locks small diagonal drift to horizontal (X) or vertical (Y) axis.')}">${L('軸スナップ', 'Axis snap')}</label>
                             <select class="select-input" style="width:100%" data-rip-snap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}">
                               <option value="${RIP_AXIS_SNAP.NONE}" ${prof.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'selected' : ''}>${L('なし', 'None')}</option>
                               <option value="${RIP_AXIS_SNAP.X}" ${prof.axisSnapMode === RIP_AXIS_SNAP.X ? 'selected' : ''}>${L('X軸 (水平優先)', 'X axis (horizontal)')}</option>
@@ -3031,45 +3029,43 @@ export class StudioApp {
                           </div>
                           ${isScrollTab ? `
                             <div class="field">
-                              <label class="field-label">${L('慣性スクロール', 'Inertial scrolling')}</label>
-                              <label class="checkbox-row" style="margin-top:6px;">
+                              <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールを弾いたあと、指を離しても滑らかにスクロールが続いて徐々に止まります。', 'Continues scrolling smoothly with momentum after flicking the ball.')}">${L('慣性スクロール', 'Inertial scrolling')}</label>
+                              <label class="checkbox-row tb-tip" style="margin-top:6px;" data-tip="${L('ONにすると弾いた勢いに応じて慣性スクロールが発生します。', 'Enable inertial scrolling momentum.')}">
                                 <input type="checkbox" data-rip-inertia="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.inertiaEnabled ? 'checked' : ''} />
                                 <span>${L(`慣性ON (減衰 ${p.inertiaDecayPercent}%)`, `Inertia on (decay ${p.inertiaDecayPercent}%)`)}</span>
                               </label>
                             </div>
                           ` : `
                             <div class="field">
-                              <label class="field-label">${L('デッドゾーン (カウント / 0=無効)', 'Deadzone (counts / 0=off)')}</label>
+                              <label class="field-label tb-tip tb-tip-label" data-tip="${L('指定カウント未満のわずかな揺れを無視し、タイピング中のカーソル誤作動やオートマウス誤発動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold to prevent accidental cursor/AML triggers (typical: 5–20).')}">${L('デッドゾーン (カウント / 0=無効)', 'Deadzone (counts / 0=off)')}</label>
                               <input type="number" min="0" max="200" step="1" class="num-input"
                                      data-rip-dz="${side}"
                                      value="${isLeftBall ? this.device.deadzone.left : this.device.deadzone.right}"
-                                     ${this.device.deadzone.supported ? '' : 'disabled'}
-                                     title="${L('指定カウント未満の微動を無視し、誤作動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold (typical: 5-20).')}" />
+                                     ${this.device.deadzone.supported ? '' : 'disabled'} />
                             </div>
                           `}
                         </div>
 
                         ${isCursorTab ? `
                           <div class="field" style="padding-top:8px; border-top:1px solid var(--border-subtle);">
-                            <label class="checkbox-row" style="margin-bottom:6px;">
+                            <label class="checkbox-row tb-tip" style="margin-bottom:6px;" data-tip="${L('カーソルを動かすと自動でマウス用レイヤーに切り替わり、一定時間後や他キー押下で元のレイヤーに戻ります（スクロール時は発動しません）。', 'Automatically switches to the mouse layer while moving the cursor, returning after timeout or keypress (disabled in Scroll mode).')}">
                               <input type="checkbox" data-rip-aml-en="${p.id}" data-rip-side="${side}" ${prof.amlEnabled ? 'checked' : ''} />
                               <strong>${L('オートマウスレイヤー (Temp Layer)', 'Auto mouse layer (temp layer)')}</strong>
                             </label>
                             ${prof.amlEnabled ? `
                               <div class="tb-grid-2">
                                 <div class="field">
-                                  <label class="field-label">${L('切替先レイヤー', 'Target layer')}</label>
+                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('カーソル移動時に自動で一時有効化するレイヤー（通常は 6: MOUSE）。', 'Layer temporarily activated when moving the cursor (usually 6: MOUSE).')}">${L('切替先レイヤー', 'Target layer')}</label>
                                   <select class="select-input" style="width:100%" data-rip-aml-layer="${p.id}">
                                     ${this.config.layers.map((l, idx) => `<option value="${idx}" ${p.tempLayerLayer === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
                                   </select>
                                 </div>
                                 <div class="field">
-                                  <label class="field-label">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
-                                  <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}"
-                                         title="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。', 'Blocks auto mouse layer activation for this many ms after a key press.')}" />
+                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。', 'Blocks Auto Mouse Layer for this many ms after any key press to prevent typing mishaps.')}">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
+                                  <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}" />
                                 </div>
                                 <div class="field">
-                                  <label class="field-label">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
+                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボール操作が止まってから自動でマウスレイヤーを解除するまでの待ち時間(ms)。', 'Time in ms after ball stops moving before deactivating the mouse layer.')}">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
                                   <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
                                 </div>
                               </div>
@@ -3080,15 +3076,15 @@ export class StudioApp {
                         <div class="gesture-pane">
                           <div class="row-between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
                             <span class="muted" style="font-size:11.5px;">
-                              ${L(`キーマップの「マウス」→「${isLeftBall ? 'Lジェス' : 'Rジェス'}」を押しながらボールを転がして発動`, `Hold "${isLeftBall ? 'L Gest' : 'R Gest'}" (Mouse category) and roll the ball to trigger`)}
+                              ${L(`キーマップの「マウス」→「${isLeftBall ? 'Lジェス' : 'Rジェス'}」または「ジェスチャー長押し」で発動（デフォルト＝ジェスチャー時はそのまま発動）`, `Hold "${isLeftBall ? 'L Gest' : 'R Gest'}" or Gesture Hold-Tap (or set Default = Gesture) and roll the ball`)}
                             </span>
                             <div class="row-gap" style="flex-wrap:wrap;">
-                              <label class="row-gap" style="font-size:11.5px;">
-                                <span class="muted">${L('感度(カウント):', 'Threshold:')}</span>
+                              <label class="row-gap tb-tip" style="font-size:11.5px;" data-tip="${L('ジェスチャーと認識するために必要な最小移動量（10〜200カウント）。小さいほど軽く動いて反応します。', 'Minimum travel counts required to recognize a gesture (10–200). Lower = more sensitive.')}">
+                                <span class="muted tb-tip-label">${L('感度(カウント):', 'Threshold:')}</span>
                                 <input type="number" min="10" max="200" step="5" class="num-input" style="width:64px; padding:3px 6px;" data-gest-thresh value="${this.device.gestures.threshold}" ${this.device.gestures.supported ? '' : 'disabled'} />
                               </label>
-                              <label class="row-gap" style="font-size:11.5px;" title="${L('トラックボールの動きが止まってからジェスチャーを発動するまでの待ち時間 (30〜1000ms)', 'Delay after ball stops moving before firing gesture (30–1000 ms)')}">
-                                <span class="muted">${L('発動待ち(ms):', 'Stop delay (ms):')}</span>
+                              <label class="row-gap tb-tip" style="font-size:11.5px;" data-tip="${L('ボールの動きが止まってからジェスチャーを実行するまでの待ち時間（30〜1000ms）。小さいほどキビキビ反応します。', 'Delay after the ball stops moving before firing the gesture (30–1000 ms).')}">
+                                <span class="muted tb-tip-label">${L('発動待ち(ms):', 'Stop delay (ms):')}</span>
                                 <input type="number" min="30" max="1000" step="10" class="num-input" style="width:68px; padding:3px 6px;" data-gest-stop-ms value="${this.device.gestures.stopDelayMs ?? 140}" ${this.device.gestures.supported ? '' : 'disabled'} />
                               </label>
                             </div>
@@ -3100,8 +3096,18 @@ export class StudioApp {
                               const kc = u ? hidUsageToKeycode(u) : '';
                               const dispHtml = kc ? renderModColoredLabel(kc, osLayout) : escapeHtml(L('未設定', 'None'));
                               const isSel = isEditingThisSide && editG.dir === g.id;
+                              const dirTips = [
+                                L('左方向へ転がしたときに実行するキーを設定します。', 'Key triggered by rolling left.'),
+                                L('右方向へ転がしたときに実行するキーを設定します。', 'Key triggered by rolling right.'),
+                                L('下方向へ転がしたときに実行するキーを設定します。', 'Key triggered by rolling down.'),
+                                L('上方向へ転がしたときに実行するキーを設定します。', 'Key triggered by rolling up.'),
+                                L('時計回り（右回転）に回したときに実行するキーを設定します。', 'Key triggered by rolling clockwise.'),
+                                L('反時計回り（左回転）に回したときに実行するキーを設定します。', 'Key triggered by rolling counter-clockwise.'),
+                                L('左へ転がしてすぐ右へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling left then immediately right.'),
+                                L('右へ転がしてすぐ左へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling right then immediately left.')
+                              ];
                               return `
-                                <button type="button" class="gesture-slot ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" ${this.device.gestures.supported ? '' : 'disabled'}>
+                                <button type="button" class="gesture-slot tb-tip ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" data-tip="${dirTips[g.id] || ''}" ${this.device.gestures.supported ? '' : 'disabled'}>
                                   <span class="gesture-dir"><span class="gesture-arrow">${g.icon}</span> ${L(g.ja, g.en)}</span>
                                   <span class="gesture-key">${dispHtml}</span>
                                 </button>
