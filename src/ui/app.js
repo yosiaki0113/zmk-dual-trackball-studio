@@ -776,7 +776,7 @@ export class StudioApp {
     }
   }
 
-  async connectDevice() {
+  async connectDevice(transport = 'serial', options = {}) {
     if (this.device.connecting) return;
     this.device.connecting = true;
     this.device.connectError = '';
@@ -832,13 +832,15 @@ export class StudioApp {
     });
 
     try {
-      const label = await client.connectSerial();
+      const label = transport === 'ble'
+        ? await client.connectBle(options)
+        : await client.connectSerial();
 
       this.device.client = client;
       this.device.connected = true;
       this.device.battery = client.battery;
       this.device.batteryError = '';
-      this.device.transportType = 'serial';
+      this.device.transportType = transport;
       this.device.name = label;
       this.device.connectModalOpen = false;
 
@@ -860,7 +862,9 @@ export class StudioApp {
       this.device.connected = false;
       this.device.client = null;
       if (err?.name === 'NotFoundError') {
-        this.device.connectError = L('デバイスが選択されませんでした。USBケーブルでキーボードをPCに接続して、もう一度お試しください。', 'No device was selected. Connect the keyboard to your PC with a USB cable and try again.');
+        this.device.connectError = transport === 'ble'
+          ? L('Bluetoothデバイスが選択されませんでした。Windowsとすでにペアリング済みの場合は、キーボードの空きBTプロファイル（例: BT_SEL 1）へ切り替えるか、下の「すべてのBluetoothデバイスから選択」をお試しください。', 'No Bluetooth device was selected. On Windows, already-paired keyboards may be hidden — try switching to an unused BT profile (e.g. BT_SEL 1) or use "Show all Bluetooth devices".')
+          : L('デバイスが選択されませんでした。USBケーブルでキーボードをPCに接続して、もう一度お試しください。', 'No device was selected. Connect the keyboard to your PC with a USB cable and try again.');
       } else {
         this.device.connectError = err?.message || String(err);
       }
@@ -3427,7 +3431,7 @@ export class StudioApp {
     const hasKeymapChanges = diffs.totalChanges > 0 || this.device.unsavedOnDevice;
     const hasNonKeymapChanges = secDiff.totalNonKeymapChanges > 0;
     const barClass = !isUnlocked ? 'locked' : (hasKeymapChanges || hasNonKeymapChanges) ? 'dirty' : 'synced';
-    const transportBadge = 'USB';
+    const transportBadge = this.device.transportType === 'ble' ? 'BLE' : 'USB';
 
     return `
       <div class="device-bar device-bar-inline ${barClass}">
@@ -3498,7 +3502,9 @@ export class StudioApp {
       parts.push({
         name: L('右', 'R'),
         level: b.central,
-        charging: b.centralCharging !== undefined ? Boolean(b.centralCharging) : this.device.connected
+        charging: b.centralCharging !== undefined
+          ? Boolean(b.centralCharging)
+          : (this.device.connected && this.device.transportType === 'serial')
       });
     }
     if (parts.length === 0) return '';
@@ -3538,7 +3544,7 @@ export class StudioApp {
 
   renderConnectModal() {
     if (!this.device.connectModalOpen) return '';
-    const { isSecure, hasSerial } = checkTransportSupport();
+    const { isSecure, hasSerial, hasBle } = checkTransportSupport();
     const busy = this.device.connecting;
 
     return `
@@ -3549,28 +3555,38 @@ export class StudioApp {
             <button type="button" class="btn btn-sm" data-action="close-connect">✕</button>
           </div>
           <p class="muted">
-            ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードにUSB接続し、現在のキーマップ・レイヤーを読み込んで、変更した箇所を実機Flashメモリへ保存します。', 'Connects to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> enabled over USB, loads its current keymap and layers, and saves your changes to its flash memory.')}
+            ${L('<code>CONFIG_ZMK_STUDIO=y</code> を有効にしたZMKキーボードに USB または Bluetooth で接続し、設定を読み込んで実機Flashへ保存します。', 'Connect to a ZMK keyboard with <code>CONFIG_ZMK_STUDIO=y</code> over USB or Bluetooth to load and save settings to flash.')}
           </p>
           ${!isSecure ? `
             <div class="info-banner warn">
               ${L('⚠ 現在', '⚠ This page is open via')} <code>file://</code> ${L('等で開いているため一部ブラウザAPIが制限される場合があります。', 'or similar, so some browser APIs may be restricted.')}
-              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('で開くとUSB接続がフル利用できます。', 'to use the USB connection fully.')}
+              ${L('', 'Open it with ')}<strong>start.bat</strong> (<code>http://127.0.0.1:3456</code>) ${L('または GitHub Pages (https://) で開くとUSB・Bluetooth接続がフル利用できます。', 'or GitHub Pages (https://) to use USB and Bluetooth.')}
             </div>
           ` : ''}
           <div class="connect-option-grid">
             <button type="button" class="connect-card" data-action="connect-serial" ${!hasSerial || busy ? 'disabled' : ''}>
               <strong class="row-gap">${USB_CABLE_ICON}${L('USBケーブル接続 (Web Serial)', 'USB cable (Web Serial)')}</strong>
-              <span class="muted">${L('USBでPCに繋いでいる場合（マスター側を接続）', 'When connected to the PC by USB (connect the central half)')}</span>
+              <span class="muted">${L('USBでPCに繋いでいる場合（右側・親機を接続）', 'When connected to the PC by USB (connect the central half)')}</span>
               <span class="pill">${hasSerial ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
             </button>
+            <button type="button" class="connect-card" data-action="connect-ble" ${!isSecure || !hasBle || busy ? 'disabled' : ''}>
+              <strong class="row-gap">📶 ${L('Bluetooth接続 (Web BLE)', 'Bluetooth (Web BLE)')}</strong>
+              <span class="muted">${L('ZMK Studio BLEサービス経由でワイヤレス接続', 'Connect wirelessly via ZMK Studio BLE service')}</span>
+              <span class="pill">${isSecure && hasBle ? L('利用可能', 'Available') : L('非対応ブラウザ (Chrome/Edge推奨)', 'Unsupported browser (use Chrome/Edge)')}</span>
+            </button>
           </div>
+          ${isSecure && hasBle ? `
+            <div style="margin:-4px 0 10px; text-align:right;">
+              <button type="button" class="btn btn-sm" data-action="connect-ble-all" ${busy ? 'disabled' : ''} style="font-size:11px;">
+                ${L('一覧に出ない場合：すべてのBluetoothデバイスから選択', 'Not listed? Show all Bluetooth devices')}
+              </button>
+            </div>
+          ` : ''}
           ${busy ? `<p class="muted">${L('接続中… ブラウザのデバイス選択ダイアログからキーボードを選んでください。', 'Connecting… Choose the keyboard in the browser\'s device picker.')}</p>` : ''}
           ${this.device.connectError ? `<p style="color:var(--rose); font-size:12px;">${escapeHtml(this.device.connectError)}</p>` : ''}
           <div class="info-banner" style="margin-bottom:0;">
-            <strong>${L('接続後の手順:', 'After connecting:')}</strong><br/>
-            ${L('1. キーボードがロック中の場合は、キーボード上の', '1. If the keyboard is locked, press the')} <code>&amp;studio_unlock</code> ${L('キーを押します。<br/>', 'key on the keyboard.<br/>')}
-            ${L('2. 実機内の設定が自動で読み込まれ、変更したキーはブルーのドットで強調表示されます。', '2. The keyboard\'s settings load automatically, and keys you change are marked with a blue dot.')}<br/>
-            ${L('3. 編集後、上部の <strong>「キーボードに保存」</strong> を押すとFlashに永続保存されます。', '3. When you are done, press <strong>"Save to Keyboard"</strong> at the top to save them to flash.')}
+            <strong>${L('Bluetooth接続のコツ (Windows):', 'Bluetooth tip (Windows):')}</strong><br/>
+            ${L('Windowsとすでにペアリング済みのプロファイルはChromeの検索一覧に出ないことがあります。その場合はキーボードの空きBTプロファイル（例: <code>BT_SEL 1</code>）へ切り替えてペアリング待機状態にしてから「Bluetooth接続」を押してください。', 'On Windows, an already-paired profile may not appear in Chrome\'s BLE scanner. Switch to an unused BT profile (e.g. <code>BT_SEL 1</code>) so it advertises, then click Bluetooth.')}
           </div>
         </div>
       </div>
@@ -4612,7 +4628,9 @@ export class StudioApp {
       this.device.connectModalOpen = false;
       this.render();
     });
-    q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice());
+    q('[data-action="connect-serial"]')?.addEventListener('click', () => this.connectDevice('serial'));
+    q('[data-action="connect-ble"]')?.addEventListener('click', () => this.connectDevice('ble'));
+    q('[data-action="connect-ble-all"]')?.addEventListener('click', () => this.connectDevice('ble', { acceptAll: true }));
     q('[data-action="disconnect-device"]')?.addEventListener('click', () => this.disconnectDevice());
     q('[data-action="reload-device"]')?.addEventListener('click', () => this.loadFromDevice());
     q('[data-action="save-device"]')?.addEventListener('click', () => this.saveToDevice());

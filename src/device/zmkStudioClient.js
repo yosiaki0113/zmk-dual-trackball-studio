@@ -57,10 +57,26 @@ import {
 import { formatBindingZmk } from '../keymap/keycodes.js';
 import { KEY_COUNT } from '../keymap/layout.js';
 
+// ZMK Studio BLE GATT Service & RPC Characteristic UUIDs
+export const ZMK_STUDIO_SERVICE_UUID = '00000000-0196-6107-c967-c5cfb1c2482a';
+export const ZMK_STUDIO_CHAR_UUID = '00000001-0196-6107-c967-c5cfb1c2482a';
+export const BATTERY_SERVICE_UUID = 0x180f;
+
 // Firmware add-on (zmk-config src/battery_studio_rpc.c) that answers battery
-// levels over Studio RPC over USB.
+// levels over Studio RPC over USB or BLE.
 export const PYURON_BATT_SUBSYSTEM_ID = 'pyuron_batt';
 const RPC_BATTERY_POLL_MS = 10000;
+let skipPermittedBleOnce = false;
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Decodes the "pyuron_batt" payload:
@@ -133,7 +149,8 @@ export function classifyBatteryLevels(entries) {
 export function checkTransportSupport() {
   const isSecure = typeof window !== 'undefined' ? window.isSecureContext : false;
   const hasSerial = typeof navigator !== 'undefined' && 'serial' in navigator;
-  return { isSecure, hasSerial };
+  const hasBle = typeof navigator !== 'undefined' && 'bluetooth' in navigator;
+  return { isSecure, hasSerial, hasBle };
 }
 
 export async function checkLocalFirmwareRepo() {
@@ -267,6 +284,128 @@ export class ZmkStudioClient {
         }
       }
     })();
+
+    return this.label;
+  }
+
+  async _findPermittedBleDevice() {
+    if (typeof navigator === 'undefined' || !navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') {
+      return { device: null, tried: false };
+    }
+    let devices = [];
+    try { devices = await navigator.bluetooth.getDevices(); } catch { return { device: null, tried: false }; }
+    let tried = false;
+    for (const d of devices) {
+      if (!d?.gatt) continue;
+      tried = true;
+      try {
+        await withTimeout(d.gatt.connect(), 8000);
+        await withTimeout(d.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID), 5000);
+        return { device: d, tried };
+      } catch {
+        try { if (d.gatt.connected) d.gatt.disconnect(); } catch {}
+      }
+    }
+    return { device: null, tried };
+  }
+
+  async connectBle(options = {}) {
+    const { isSecure, hasBle } = checkTransportSupport();
+    if (!isSecure || !hasBle) {
+      throw new ZmkRpcError(
+        L('Web Bluetooth は Chrome / Edge のセキュアコンテキスト（https:// または http://127.0.0.1:3456）でのみ利用できます。', 'Web Bluetooth only works in Chrome / Edge in a secure context (https:// or http://127.0.0.1:3456).'),
+        'UNSUPPORTED'
+      );
+    }
+
+    const requestOpts = options.acceptAll
+      ? {
+          acceptAllDevices: true,
+          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
+        }
+      : {
+          filters: [{ services: [ZMK_STUDIO_SERVICE_UUID] }],
+          optionalServices: [ZMK_STUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID]
+        };
+
+    let dev = null;
+    if (!options.acceptAll && !skipPermittedBleOnce) {
+      const found = await this._findPermittedBleDevice();
+      if (found.device) {
+        dev = found.device;
+      } else if (found.tried) {
+        skipPermittedBleOnce = true;
+        throw new ZmkRpcError(
+          L('前回接続したキーボードに再接続できませんでした。電源とBluetoothプロファイルを確認し、もう一度「Bluetooth接続」を押すとデバイス一覧が開きます。', 'Could not reconnect to the last keyboard. Check power and Bluetooth profile, then click Bluetooth again to open the device list.'),
+          'RECONNECT_FAILED'
+        );
+      }
+    }
+    skipPermittedBleOnce = false;
+    if (!dev) {
+      dev = await navigator.bluetooth.requestDevice(requestOpts);
+    }
+
+    if (!dev.gatt) {
+      throw new ZmkRpcError(L('GATT サーバーが利用できません。', 'The GATT server is not available.'), 'NO_GATT');
+    }
+    if (!dev.gatt.connected) {
+      await dev.gatt.connect();
+    }
+
+    const svc = await dev.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID);
+    const char = await svc.getCharacteristic(ZMK_STUDIO_CHAR_UUID);
+
+    try { await char.stopNotifications(); } catch {}
+    await char.startNotifications();
+
+    this.label = dev.name || 'BLE ZMK Keyboard';
+    this.transportType = 'ble';
+    this.connected = true;
+    this._decoder = new FrameDecoder();
+
+    const onValue = (ev) => {
+      const buf = ev.target?.value?.buffer;
+      if (buf) this._handleIncomingBytes(new Uint8Array(buf));
+    };
+    const onGattDisc = () => {
+      this._stopBatteryMonitor();
+      char.removeEventListener('characteristicvaluechanged', onValue);
+      dev.removeEventListener('gattserverdisconnected', onGattDisc);
+      this.connected = false;
+      this._rejectAllPending(L('Bluetooth接続が切断されました。', 'The Bluetooth connection was lost.'));
+      this.onDisconnect();
+    };
+
+    char.addEventListener('characteristicvaluechanged', onValue);
+    dev.addEventListener('gattserverdisconnected', onGattDisc);
+
+    // Serialize BLE GATT writes in 20-byte chunks (minimum BLE ATT MTU)
+    let writeQueue = Promise.resolve();
+    this._writeFn = (bytes) => {
+      const run = async () => {
+        const CHUNK = 20;
+        for (let off = 0; off < bytes.length; off += CHUNK) {
+          const slice = bytes.subarray(off, Math.min(off + CHUNK, bytes.length));
+          if (typeof char.writeValueWithoutResponse === 'function' && char.properties?.writeWithoutResponse) {
+            await char.writeValueWithoutResponse(slice);
+          } else if (typeof char.writeValueWithResponse === 'function') {
+            await char.writeValueWithResponse(slice);
+          } else {
+            await char.writeValue(slice);
+          }
+        }
+      };
+      writeQueue = writeQueue.then(run, run);
+      return writeQueue;
+    };
+
+    this._closeFn = async () => {
+      char.removeEventListener('characteristicvaluechanged', onValue);
+      dev.removeEventListener('gattserverdisconnected', onGattDisc);
+      try { await char.stopNotifications(); } catch {}
+      try { if (dev.gatt?.connected) dev.gatt.disconnect(); } catch {}
+    };
 
     return this.label;
   }
