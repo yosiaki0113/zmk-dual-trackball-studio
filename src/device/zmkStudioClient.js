@@ -1180,19 +1180,32 @@ export class ZmkStudioClient {
         return null;
       }
     };
-    const [leftS, rightS, threshS, defModeS] = await Promise.all([
+    const [leftS, rightS, threshS, defModeS, stopMsS] = await Promise.all([
       getOne('gest_l'),
       getOne('gest_r'),
       getOne('thresh'),
-      getOne('def_mode')
+      getOne('def_mode'),
+      getOne('stop_ms')
     ]);
     return {
       left: decodeGestureBlob(leftS?.value?.bytesValue),
       right: decodeGestureBlob(rightS?.value?.bytesValue),
       threshold: Math.max(10, Math.min(200, Number(threshS?.value?.int32Value ?? 40))),
       defaultMask: (Number(defModeS?.value?.int32Value ?? 0) & 3),
-      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue || defModeS?.hasUnsavedValue)
+      stopDelayMs: Math.max(30, Math.min(1000, Number(stopMsS?.value?.int32Value ?? 140))),
+      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || threshS?.hasUnsavedValue || defModeS?.hasUnsavedValue || stopMsS?.hasUnsavedValue)
     };
+  }
+
+  async writeTrackballGestureStopDelay(csSubsystemIndex, gestSubsystemIndex, stopDelayMs, mode = CS_WRITE_MODE.MEMORY) {
+    const val = Math.max(30, Math.min(1000, Math.round(Number(stopDelayMs) || 140)));
+    return await this.callCustomSettings(csSubsystemIndex, {
+      writeSetting: {
+        setting: { customSubsystemIndex: gestSubsystemIndex, key: 'stop_ms' },
+        value: { int32Value: val },
+        mode
+      }
+    }, 6000);
   }
 
   async writeTrackballGestureDefaultMask(csSubsystemIndex, gestSubsystemIndex, mask, mode = CS_WRITE_MODE.MEMORY) {

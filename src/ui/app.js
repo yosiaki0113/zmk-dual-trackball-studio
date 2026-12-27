@@ -390,6 +390,7 @@ export class StudioApp {
         left: [0, 0, 0, 0, 0, 0, 0, 0],
         right: [0, 0, 0, 0, 0, 0, 0, 0],
         threshold: 40,
+        stopDelayMs: 140,
         defaultMask: 0,
         dirty: false,
         saving: false
@@ -1323,6 +1324,7 @@ export class StudioApp {
         this.device.gestures.left = gCfg.left;
         this.device.gestures.right = gCfg.right;
         this.device.gestures.threshold = gCfg.threshold;
+        this.device.gestures.stopDelayMs = gCfg.stopDelayMs ?? 140;
         this.device.gestures.defaultMask = gCfg.defaultMask || 0;
         this.device.gestures.dirty = gCfg.dirty;
         if (this.device.gestures.defaultMask & 1) this.ui.ripBallTab.left = 'gesture';
@@ -1444,7 +1446,7 @@ export class StudioApp {
       try {
         await this.device.client.writeTrackballGestureDefaultMask(gs.csSubsystemIndex, gs.gestSubsystemIndex, next, CS_WRITE_MODE.MEMORY);
         gs.dirty = true;
-        this.scheduleGestAutoSave();
+        this.scheduleGestureAutoSave();
       } catch (err) {
         this.showToast(err?.message || L('ジェスチャーモードの更新に失敗しました', 'Failed to update default gesture mode'));
       }
@@ -1572,6 +1574,22 @@ export class StudioApp {
         this.scheduleGestureAutoSave();
       } catch (err) {
         this.showToast(err?.message || L('ジェスチャー感度の更新に失敗しました', 'Failed to update gesture threshold'));
+      }
+    }
+    this.render();
+  }
+
+  async updateTrackballGestureStopDelay(rawVal) {
+    const gs = this.device.gestures;
+    const val = Math.max(30, Math.min(1000, Math.round(Number(rawVal) || 140)));
+    gs.stopDelayMs = val;
+    if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+      try {
+        await this.device.client.writeTrackballGestureStopDelay(gs.csSubsystemIndex, gs.gestSubsystemIndex, val, CS_WRITE_MODE.MEMORY);
+        gs.dirty = true;
+        this.scheduleGestureAutoSave();
+      } catch (err) {
+        this.showToast(err?.message || L('発動待ち時間の更新に失敗しました', 'Failed to update gesture stop delay'));
       }
     }
     this.render();
@@ -3064,10 +3082,16 @@ export class StudioApp {
                             <span class="muted" style="font-size:11.5px;">
                               ${L(`キーマップの「マウス」→「${isLeftBall ? 'Lジェス' : 'Rジェス'}」を押しながらボールを転がして発動`, `Hold "${isLeftBall ? 'L Gest' : 'R Gest'}" (Mouse category) and roll the ball to trigger`)}
                             </span>
-                            <label class="row-gap" style="font-size:11.5px;">
-                              <span class="muted">${L('感度(カウント):', 'Threshold:')}</span>
-                              <input type="number" min="10" max="200" step="5" class="num-input" style="width:68px; padding:3px 6px;" data-gest-thresh value="${this.device.gestures.threshold}" ${this.device.gestures.supported ? '' : 'disabled'} />
-                            </label>
+                            <div class="row-gap" style="flex-wrap:wrap;">
+                              <label class="row-gap" style="font-size:11.5px;">
+                                <span class="muted">${L('感度(カウント):', 'Threshold:')}</span>
+                                <input type="number" min="10" max="200" step="5" class="num-input" style="width:64px; padding:3px 6px;" data-gest-thresh value="${this.device.gestures.threshold}" ${this.device.gestures.supported ? '' : 'disabled'} />
+                              </label>
+                              <label class="row-gap" style="font-size:11.5px;" title="${L('トラックボールの動きが止まってからジェスチャーを発動するまでの待ち時間 (30〜1000ms)', 'Delay after ball stops moving before firing gesture (30–1000 ms)')}">
+                                <span class="muted">${L('発動待ち(ms):', 'Stop delay (ms):')}</span>
+                                <input type="number" min="30" max="1000" step="10" class="num-input" style="width:68px; padding:3px 6px;" data-gest-stop-ms value="${this.device.gestures.stopDelayMs ?? 140}" ${this.device.gestures.supported ? '' : 'disabled'} />
+                              </label>
+                            </div>
                           </div>
                           ${this.device.gestures.supported ? '' : `<p class="muted" style="font-size:11px; margin:0 0 8px;">${L('※新ファームウェア書き込み後にライブ設定が有効になります。', '* Live gesture settings are enabled after flashing updated firmware.')}</p>`}
                           <div class="gesture-grid">
@@ -4196,6 +4220,11 @@ export class StudioApp {
     qAll('[data-gest-thresh]').forEach((el) => {
       el.addEventListener('change', (e) => {
         this.updateTrackballGestureThreshold(e.target.value);
+      });
+    });
+    qAll('[data-gest-stop-ms]').forEach((el) => {
+      el.addEventListener('change', (e) => {
+        this.updateTrackballGestureStopDelay(e.target.value);
       });
     });
     qAll('[data-rip-pct]').forEach((el) => {
