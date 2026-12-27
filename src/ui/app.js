@@ -2478,7 +2478,7 @@ export class StudioApp {
         <div class="panel">
           <div class="panel-title panel-title-key">
             <span>${this.t('selectedKey')}: #${keyIdx} (${keyDef.label})</span>
-            <div class="row-gap" style="flex-wrap:wrap; justify-content:flex-end;">
+            <div class="row-gap" style="width:100%; flex-wrap:wrap; justify-content:space-between;">
               <div class="raw-binding-pill">
                 <input type="text"
                        class="raw-binding-pill-input"
@@ -2489,7 +2489,7 @@ export class StudioApp {
                 <button type="button" class="btn btn-sm raw-binding-pill-btn" data-action="apply-raw-binding" data-scope="key">${L('適用', 'Apply')}</button>
               </div>
               ${isUnlocked ? `
-                <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
+                <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" style="margin-left:auto;" data-action="save-device" ${!hasKeymapChanges || this.device.saving ? 'disabled' : ''}>
                   ${this.device.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
                 </button>
               ` : ''}
