@@ -4054,11 +4054,19 @@ export class StudioApp {
       });
     });
     qAll('[data-rip-aml-en]').forEach((el) => {
-      el.addEventListener('change', (e) => {
+      el.addEventListener('change', async (e) => {
         const id = Number(el.dataset.ripAmlEn);
         const side = el.dataset.ripSide || 'right';
         const enabled = e.target.checked;
-        this.updateTrackballProfileField(id, side, 'cursor', { amlEnabled: enabled });
+        await this.updateTrackballProfileField(id, side, 'cursor', { amlEnabled: enabled });
+        if (enabled) {
+          const proc = (this.device.rip.processors || []).find((p) => p.id === id);
+          if (proc && Number(proc.tempLayerLayer) === 0 && this.config.layers.length > 1) {
+            const mouseIdx = this.config.layers.findIndex((l) => /mouse/i.test(l.name || ''));
+            const targetLayer = mouseIdx > 0 ? mouseIdx : (this.config.layers.length - 1);
+            await this.updateRipField(id, { setTempLayerLayer: { id, layer: targetLayer, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerLayer: targetLayer });
+          }
+        }
       });
     });
     qAll('[data-rip-aml-layer]').forEach((el) => {
