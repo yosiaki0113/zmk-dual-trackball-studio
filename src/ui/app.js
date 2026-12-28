@@ -394,8 +394,8 @@ export class StudioApp {
         supported: false,
         csSubsystemIndex: null,
         gestSubsystemIndex: null,
-        left: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        right: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        left: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        right: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         threshold: 40,
         stopDelayMs: 140,
         defaultMask: 0,
@@ -3681,7 +3681,9 @@ export class StudioApp {
                                 L('左へ転がしてすぐ右へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling left then immediately right.'),
                                 L('右へ転がしてすぐ左へ折り返したときに実行するキーを設定します。', 'Key triggered by rolling right then immediately left.'),
                                 L('右方向へすばやく2回以上続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking right 2 or more times quickly.'),
-                                L('左方向へすばやく2回以上続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking left 2 or more times quickly.')
+                                L('左方向へすばやく2回以上続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking left 2 or more times quickly.'),
+                                L('上方向へすばやく2回以上続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking up 2 or more times quickly.'),
+                                L('下方向へすばやく2回以上続けて弾いたときに実行するキーを設定します。', 'Key triggered by flicking down 2 or more times quickly.')
                               ];
                               return `
                                 <button type="button" class="gesture-slot tb-tip ${isSel ? 'active' : ''} ${u ? 'has-key' : ''}" data-select-gesture="${side}:${g.id}" data-tip="${dirTips[g.id] || ''}" ${this.device.gestures.supported ? '' : 'disabled'}>
