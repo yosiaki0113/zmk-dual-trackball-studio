@@ -438,10 +438,203 @@ export class StudioApp {
     this.render();
   }
 
-  undo() {
+  captureTrackballSnapshot() {
+    return clone({
+      processors: (this.device.rip.processors || []).map((p) => ({
+        id: p.id,
+        scaleMultiplier: p.scaleMultiplier,
+        scaleDivisor: p.scaleDivisor,
+        rotationDegrees: p.rotationDegrees,
+        xySwapEnabled: Boolean(p.xySwapEnabled),
+        xInvert: Boolean(p.xInvert),
+        yInvert: Boolean(p.yInvert),
+        xyToScrollEnabled: Boolean(p.xyToScrollEnabled),
+        axisSnapMode: Number(p.axisSnapMode) || 0,
+        inertiaEnabled: Boolean(p.inertiaEnabled),
+        inertiaDecayPercent: Number(p.inertiaDecayPercent) || 8,
+        tempLayerEnabled: Boolean(p.tempLayerEnabled),
+        tempLayerLayer: Number(p.tempLayerLayer) || 0,
+        tempLayerActivationDelayMs: Number(p.tempLayerActivationDelayMs) || 0,
+        tempLayerDeactivationDelayMs: Number(p.tempLayerDeactivationDelayMs) || 500
+      })),
+      deadzone: {
+        left: this.device.deadzone.left,
+        right: this.device.deadzone.right,
+        accelLeft: this.device.deadzone.accelLeft,
+        accelRight: this.device.deadzone.accelRight,
+        accelCurveLeft: this.device.deadzone.accelCurveLeft,
+        accelCurveRight: this.device.deadzone.accelCurveRight
+      },
+      tbProf: {
+        left: this.device.tbProf.left,
+        right: this.device.tbProf.right
+      },
+      gestures: {
+        left: this.device.gestures.left,
+        right: this.device.gestures.right,
+        threshold: this.device.gestures.threshold,
+        stopDelayMs: this.device.gestures.stopDelayMs,
+        defaultMask: this.device.gestures.defaultMask
+      }
+    });
+  }
+
+  recordTrackballUndo() {
+    if (this._suppressTbUndo) return;
+    this.undoStack.push({ kind: 'trackball', snap: this.captureTrackballSnapshot() });
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  async applyTrackballSnapshot(snap) {
+    if (!snap) return;
+    this._suppressTbUndo = true;
+    try {
+      const client = this.device.client;
+      const connected = this.device.connected && Boolean(client);
+
+      // 1. Deadzone & 3-point acceleration
+      if (snap.deadzone) {
+        const dz = this.device.deadzone;
+        const canDz = connected && dz.supported && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null;
+        if (dz.left !== snap.deadzone.left) {
+          dz.left = snap.deadzone.left;
+          if (canDz) {
+            await client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, 'dz_l', dz.left, CS_WRITE_MODE.MEMORY);
+            dz.dirty = true;
+          }
+        }
+        if (dz.right !== snap.deadzone.right) {
+          dz.right = snap.deadzone.right;
+          if (canDz) {
+            await client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, 'dz_r', dz.right, CS_WRITE_MODE.MEMORY);
+            dz.dirty = true;
+          }
+        }
+        for (const side of ['left', 'right']) {
+          const curveKey = side === 'left' ? 'accelCurveLeft' : 'accelCurveRight';
+          const accelKey = side === 'left' ? 'accelLeft' : 'accelRight';
+          const prevPts = dz[curveKey] || [0, 0, 0];
+          const nextPts = snap.deadzone[curveKey] || [0, 0, 0];
+          if (JSON.stringify(prevPts) !== JSON.stringify(nextPts) || dz[accelKey] !== snap.deadzone[accelKey]) {
+            dz[curveKey] = clone(nextPts);
+            dz[accelKey] = snap.deadzone[accelKey] ?? nextPts[2] ?? 0;
+            if (canDz) {
+              const packed = (nextPts[0] & 0x7F) | ((nextPts[1] & 0x7F) << 7) | ((nextPts[2] & 0x7F) << 14);
+              if (dz.curveSupported) {
+                await client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, side === 'left' ? 'acurve_l' : 'acurve_r', packed, CS_WRITE_MODE.MEMORY);
+              }
+              await client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, side === 'left' ? 'accel_l' : 'accel_r', dz[accelKey], CS_WRITE_MODE.MEMORY);
+              dz.dirty = true;
+            }
+          }
+        }
+      }
+
+      // 2. Per-mode profiles (tbProf)
+      if (snap.tbProf) {
+        const tp = this.device.tbProf;
+        const canTp = connected && tp.supported && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null;
+        for (const side of ['left', 'right']) {
+          if (snap.tbProf[side] && JSON.stringify(tp[side]) !== JSON.stringify(snap.tbProf[side])) {
+            tp[side] = clone(snap.tbProf[side]);
+            if (canTp) {
+              await client.writeTrackballProfile(tp.csSubsystemIndex, tp.profSubsystemIndex, side, tp[side], CS_WRITE_MODE.MEMORY);
+              tp.dirty = true;
+            }
+          }
+        }
+      }
+
+      // 3. Gestures
+      if (snap.gestures) {
+        const gs = this.device.gestures;
+        const canGs = connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null;
+        for (const side of ['left', 'right']) {
+          if (snap.gestures[side] && JSON.stringify(gs[side]) !== JSON.stringify(snap.gestures[side])) {
+            gs[side] = clone(snap.gestures[side]);
+            if (canGs) {
+              await client.writeTrackballGestureList(gs.csSubsystemIndex, gs.gestSubsystemIndex, side, gs[side], CS_WRITE_MODE.MEMORY);
+              gs.dirty = true;
+            }
+          }
+        }
+        if (gs.threshold !== snap.gestures.threshold) {
+          gs.threshold = snap.gestures.threshold;
+          if (canGs) {
+            await client.writeTrackballGestureThreshold(gs.csSubsystemIndex, gs.gestSubsystemIndex, gs.threshold, CS_WRITE_MODE.MEMORY);
+            gs.dirty = true;
+          }
+        }
+        if (gs.stopDelayMs !== snap.gestures.stopDelayMs) {
+          gs.stopDelayMs = snap.gestures.stopDelayMs;
+          if (canGs) {
+            await client.writeTrackballGestureStopDelay(gs.csSubsystemIndex, gs.gestSubsystemIndex, gs.stopDelayMs, CS_WRITE_MODE.MEMORY);
+            gs.dirty = true;
+          }
+        }
+        if (gs.defaultMask !== snap.gestures.defaultMask) {
+          gs.defaultMask = snap.gestures.defaultMask;
+          if (canGs) {
+            await client.writeTrackballGestureDefaultMask(gs.csSubsystemIndex, gs.gestSubsystemIndex, gs.defaultMask, CS_WRITE_MODE.MEMORY);
+            gs.dirty = true;
+          }
+        }
+      }
+
+      // 4. Live RIP processor fields
+      if (Array.isArray(snap.processors)) {
+        const subIdx = this.device.rip.subsystemIndex;
+        const canRip = connected && this.device.rip.supported && subIdx !== null;
+        for (const sp of snap.processors) {
+          const cur = (this.device.rip.processors || []).find((p) => p.id === sp.id);
+          if (!cur) continue;
+          const id = sp.id;
+          const reqs = [];
+          if (Boolean(cur.xyToScrollEnabled) !== sp.xyToScrollEnabled) reqs.push({ setXyToScrollEnabled: { id, enabled: sp.xyToScrollEnabled, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (cur.scaleMultiplier !== sp.scaleMultiplier) reqs.push({ setScaleMultiplier: { id, value: sp.scaleMultiplier, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (cur.scaleDivisor !== sp.scaleDivisor) reqs.push({ setScaleDivisor: { id, value: sp.scaleDivisor, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (cur.rotationDegrees !== sp.rotationDegrees) reqs.push({ setRotation: { id, value: sp.rotationDegrees, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (Boolean(cur.xySwapEnabled) !== sp.xySwapEnabled) reqs.push({ setXySwapEnabled: { id, enabled: sp.xySwapEnabled, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (Boolean(cur.xInvert) !== sp.xInvert) reqs.push({ setXInvert: { id, invert: sp.xInvert, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (Boolean(cur.yInvert) !== sp.yInvert) reqs.push({ setYInvert: { id, invert: sp.yInvert, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if ((Number(cur.axisSnapMode) || 0) !== sp.axisSnapMode) reqs.push({ setAxisSnapMode: { id, mode: sp.axisSnapMode, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (Boolean(cur.inertiaEnabled) !== sp.inertiaEnabled) reqs.push({ setInertiaEnabled: { id, enabled: sp.inertiaEnabled, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if ((Number(cur.inertiaDecayPercent) || 8) !== sp.inertiaDecayPercent) reqs.push({ setInertiaDecay: { id, decayPercent: sp.inertiaDecayPercent, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (Boolean(cur.tempLayerEnabled) !== sp.tempLayerEnabled) reqs.push({ setTempLayerEnabled: { id, enabled: sp.tempLayerEnabled, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if ((Number(cur.tempLayerLayer) || 0) !== sp.tempLayerLayer) reqs.push({ setTempLayerLayer: { id, layer: sp.tempLayerLayer, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if ((Number(cur.tempLayerActivationDelayMs) || 0) !== sp.tempLayerActivationDelayMs) reqs.push({ setTempLayerActivationDelay: { id, activationDelayMs: sp.tempLayerActivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if ((Number(cur.tempLayerDeactivationDelayMs) || 500) !== sp.tempLayerDeactivationDelayMs) reqs.push({ setTempLayerDeactivationDelay: { id, deactivationDelayMs: sp.tempLayerDeactivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } });
+          if (reqs.length > 0) {
+            if (canRip) {
+              for (const req of reqs) {
+                await client.ripSetField(subIdx, req);
+              }
+              this.device.rip.dirty = true;
+            }
+            Object.assign(cur, sp);
+          }
+        }
+      }
+    } catch (err) {
+      this.showToast(err?.message || L('トラックボール設定の復元に失敗しました', 'Failed to restore trackball settings'));
+    } finally {
+      this._suppressTbUndo = false;
+      this.render();
+    }
+  }
+
+  async undo() {
     if (this.undoStack.length === 0) return;
+    const entry = this.undoStack.pop();
+    if (entry && entry.kind === 'trackball') {
+      this.redoStack.push({ kind: 'trackball', snap: this.captureTrackballSnapshot() });
+      await this.applyTrackballSnapshot(entry.snap);
+      this.showToast(L('トラックボール設定を元に戻しました', 'Undid trackball change'));
+      return;
+    }
     this.redoStack.push(clone(this.config));
-    this.config = this.undoStack.pop();
+    this.config = entry;
     if (this.ui.activeLayer >= this.config.layers.length) {
       this.ui.activeLayer = Math.max(0, this.config.layers.length - 1);
     }
@@ -450,10 +643,17 @@ export class StudioApp {
     this.showToast(L('元に戻しました', 'Undone'));
   }
 
-  redo() {
+  async redo() {
     if (this.redoStack.length === 0) return;
+    const entry = this.redoStack.pop();
+    if (entry && entry.kind === 'trackball') {
+      this.undoStack.push({ kind: 'trackball', snap: this.captureTrackballSnapshot() });
+      await this.applyTrackballSnapshot(entry.snap);
+      this.showToast(L('トラックボール設定をやり直しました', 'Redid trackball change'));
+      return;
+    }
     this.undoStack.push(clone(this.config));
-    this.config = this.redoStack.pop();
+    this.config = entry;
     if (this.ui.activeLayer >= this.config.layers.length) {
       this.ui.activeLayer = Math.max(0, this.config.layers.length - 1);
     }
@@ -1349,11 +1549,38 @@ export class StudioApp {
     }
   }
 
+  async reloadFromDevice() {
+    const client = this.device.client;
+    if (!client || !this.device.connected) return;
+    try {
+      // Discard unsaved RAM edits on the keyboard for trackball subsystems so reload restores Flash values
+      if (this.device.rip.dirty && this.device.rip.subsystemIndex !== null) {
+        try { await client.ripDiscardAll(this.device.rip.subsystemIndex); } catch (_) {}
+      }
+      const dz = this.device.deadzone;
+      if (dz.dirty && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
+        try { await client.discardLayerLedConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex); } catch (_) {}
+      }
+      const tp = this.device.tbProf;
+      if (tp.dirty && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
+        try { await client.discardLayerLedConfig(tp.csSubsystemIndex, tp.profSubsystemIndex); } catch (_) {}
+      }
+      const gs = this.device.gestures;
+      if (gs.dirty && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+        try { await client.discardLayerLedConfig(gs.csSubsystemIndex, gs.gestSubsystemIndex); } catch (_) {}
+      }
+    } catch (_) {
+      // continue to reload
+    }
+    await this.loadFromDevice();
+  }
+
   async loadRipFromDevice() {
     await this.loadCustomRuntimeSubsystems();
   }
 
   async updateDeadzone(side, rawValue) {
+    this.recordTrackballUndo();
     const dz = this.device.deadzone;
     const val = Math.max(0, Math.min(200, Math.round(Number(rawValue) || 0)));
     const key = side === 'left' ? 'dz_l' : 'dz_r';
@@ -1371,6 +1598,7 @@ export class StudioApp {
   }
 
   async updateAccelCurve(side, rawPoints) {
+    this.recordTrackballUndo();
     const dz = this.device.deadzone;
     const pts = [0, 1, 2].map((i) => Math.max(0, Math.min(100, Math.round(Number(rawPoints?.[i]) || 0))));
     const packed = (pts[0] & 0x7F) | ((pts[1] & 0x7F) << 7) | ((pts[2] & 0x7F) << 14);
@@ -1496,70 +1724,82 @@ export class StudioApp {
   }
 
   async switchDefaultBallMode(procId, side, modeKey) {
-    const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
-    this.ui.ripBallTab[side] = modeKey;
-    if (modeKey === 'gesture') {
-      await this.setGestureDefaultModeBit(side, true);
-      if (proc && proc.tempLayerEnabled) {
-        await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: false, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: false });
-      } else {
-        this.render();
+    this.recordTrackballUndo();
+    this._suppressTbUndo = true;
+    try {
+      const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
+      this.ui.ripBallTab[side] = modeKey;
+      if (modeKey === 'gesture') {
+        await this.setGestureDefaultModeBit(side, true);
+        if (proc && proc.tempLayerEnabled) {
+          await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: false, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: false });
+        } else {
+          this.render();
+        }
+        return;
       }
-      return;
+      const wasDefaultGest = Boolean((this.device.gestures.defaultMask || 0) & (side === 'left' ? 1 : 2));
+      if (wasDefaultGest) {
+        await this.setGestureDefaultModeBit(side, false);
+      }
+      const isScroll = modeKey === 'scroll';
+      if (!wasDefaultGest && proc && Boolean(proc.xyToScrollEnabled) === isScroll) {
+        this.render();
+        return;
+      }
+      const prof = this.device.tbProf[side]?.[modeKey] || createDefaultTrackballModeProfile(side === 'left')[modeKey];
+      await this.applyProfileToRip(procId, modeKey, prof);
+    } finally {
+      this._suppressTbUndo = false;
     }
-    const wasDefaultGest = Boolean((this.device.gestures.defaultMask || 0) & (side === 'left' ? 1 : 2));
-    if (wasDefaultGest) {
-      await this.setGestureDefaultModeBit(side, false);
-    }
-    const isScroll = modeKey === 'scroll';
-    if (!wasDefaultGest && proc && Boolean(proc.xyToScrollEnabled) === isScroll) {
-      this.render();
-      return;
-    }
-    const prof = this.device.tbProf[side]?.[modeKey] || createDefaultTrackballModeProfile(side === 'left')[modeKey];
-    await this.applyProfileToRip(procId, modeKey, prof);
   }
 
   async updateTrackballProfileField(procId, side, modeKey, patch) {
     const tp = this.device.tbProf;
     const slot = tp[side]?.[modeKey];
     if (!slot) return;
-    Object.assign(slot, patch);
+    this.recordTrackballUndo();
+    this._suppressTbUndo = true;
+    try {
+      Object.assign(slot, patch);
 
-    if (this.device.connected && tp.supported && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
-      try {
-        await this.device.client.writeTrackballProfile(tp.csSubsystemIndex, tp.profSubsystemIndex, side, tp[side], CS_WRITE_MODE.MEMORY);
-        tp.dirty = true;
-        this.scheduleTbProfAutoSave();
-      } catch (err) {
-        this.showToast(err?.message || L('プロファイルの更新に失敗しました', 'Failed to update trackball profile'));
+      if (this.device.connected && tp.supported && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
+        try {
+          await this.device.client.writeTrackballProfile(tp.csSubsystemIndex, tp.profSubsystemIndex, side, tp[side], CS_WRITE_MODE.MEMORY);
+          tp.dirty = true;
+          this.scheduleTbProfAutoSave();
+        } catch (err) {
+          this.showToast(err?.message || L('プロファイルの更新に失敗しました', 'Failed to update trackball profile'));
+        }
       }
-    }
 
-    // If editing the ball's currently active default mode, mirror live to cormoran_rip too
-    const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
-    const isActiveMode = proc && (proc.xyToScrollEnabled ? 'scroll' : 'cursor') === modeKey;
-    if (isActiveMode) {
-      if (patch.speedPct !== undefined) {
-        const { mul, div } = percentToScale(patch.speedPct);
-        await this.updateRipScale(procId, mul, div);
-      } else if (patch.rotationDegrees !== undefined) {
-        await this.updateRipField(procId, { setRotation: { id: procId, value: patch.rotationDegrees, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: patch.rotationDegrees });
-      } else if (patch.xySwap !== undefined) {
-        await this.updateRipField(procId, { setXySwapEnabled: { id: procId, enabled: patch.xySwap, writeMode: RIP_WRITE_MODE.MEMORY } }, { xySwapEnabled: patch.xySwap });
-      } else if (patch.xInvert !== undefined) {
-        await this.updateRipField(procId, { setXInvert: { id: procId, invert: patch.xInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { xInvert: patch.xInvert });
-      } else if (patch.yInvert !== undefined) {
-        await this.updateRipField(procId, { setYInvert: { id: procId, invert: patch.yInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { yInvert: patch.yInvert });
-      } else if (patch.axisSnapMode !== undefined) {
-        await this.updateRipField(procId, { setAxisSnapMode: { id: procId, mode: patch.axisSnapMode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: patch.axisSnapMode });
-      } else if (patch.inertiaEnabled !== undefined) {
-        await this.updateRipField(procId, { setInertiaEnabled: { id: procId, enabled: patch.inertiaEnabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: patch.inertiaEnabled });
-      } else if (patch.amlEnabled !== undefined) {
-        await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: Boolean(patch.amlEnabled), writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: Boolean(patch.amlEnabled) });
+      // If editing the ball's currently active default mode, mirror live to cormoran_rip too
+      const proc = (this.device.rip.processors || []).find((p) => p.id === procId);
+      const isActiveMode = proc && (proc.xyToScrollEnabled ? 'scroll' : 'cursor') === modeKey;
+      if (isActiveMode) {
+        if (patch.speedPct !== undefined) {
+          const { mul, div } = percentToScale(patch.speedPct);
+          await this.updateRipScale(procId, mul, div);
+        } else if (patch.rotationDegrees !== undefined) {
+          await this.updateRipField(procId, { setRotation: { id: procId, value: patch.rotationDegrees, writeMode: RIP_WRITE_MODE.MEMORY } }, { rotationDegrees: patch.rotationDegrees });
+        } else if (patch.xySwap !== undefined) {
+          await this.updateRipField(procId, { setXySwapEnabled: { id: procId, enabled: patch.xySwap, writeMode: RIP_WRITE_MODE.MEMORY } }, { xySwapEnabled: patch.xySwap });
+        } else if (patch.xInvert !== undefined) {
+          await this.updateRipField(procId, { setXInvert: { id: procId, invert: patch.xInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { xInvert: patch.xInvert });
+        } else if (patch.yInvert !== undefined) {
+          await this.updateRipField(procId, { setYInvert: { id: procId, invert: patch.yInvert, writeMode: RIP_WRITE_MODE.MEMORY } }, { yInvert: patch.yInvert });
+        } else if (patch.axisSnapMode !== undefined) {
+          await this.updateRipField(procId, { setAxisSnapMode: { id: procId, mode: patch.axisSnapMode, writeMode: RIP_WRITE_MODE.MEMORY } }, { axisSnapMode: patch.axisSnapMode });
+        } else if (patch.inertiaEnabled !== undefined) {
+          await this.updateRipField(procId, { setInertiaEnabled: { id: procId, enabled: patch.inertiaEnabled, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaEnabled: patch.inertiaEnabled });
+        } else if (patch.amlEnabled !== undefined) {
+          await this.updateRipField(procId, { setTempLayerEnabled: { id: procId, enabled: Boolean(patch.amlEnabled), writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerEnabled: Boolean(patch.amlEnabled) });
+        }
+      } else {
+        this.render();
       }
-    } else {
-      this.render();
+    } finally {
+      this._suppressTbUndo = false;
     }
   }
 
@@ -1591,6 +1831,7 @@ export class StudioApp {
   async updateTrackballGesture(side, dirIdx, hidUsage) {
     const gs = this.device.gestures;
     if (!gs[side] || dirIdx < 0 || dirIdx >= GESTURE_DIRECTIONS.length) return;
+    this.recordTrackballUndo();
     gs[side][dirIdx] = (Number(hidUsage) || 0) >>> 0;
     if (this.device.connected && gs.supported && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
       try {
@@ -1605,6 +1846,7 @@ export class StudioApp {
   }
 
   async updateTrackballGestureThreshold(rawVal) {
+    this.recordTrackballUndo();
     const gs = this.device.gestures;
     const val = Math.max(10, Math.min(200, Math.round(Number(rawVal) || 40)));
     gs.threshold = val;
@@ -1621,6 +1863,7 @@ export class StudioApp {
   }
 
   async updateTrackballGestureStopDelay(rawVal) {
+    this.recordTrackballUndo();
     const gs = this.device.gestures;
     const val = Math.max(30, Math.min(1000, Math.round(Number(rawVal) || 140)));
     gs.stopDelayMs = val;
@@ -1989,6 +2232,7 @@ export class StudioApp {
     const client = this.device.client;
     const subIdx = this.device.rip.subsystemIndex;
     if (!client || !this.device.connected || subIdx === null) return;
+    this.recordTrackballUndo();
     try {
       await client.ripSetField(subIdx, ripReq);
       const target = this.device.rip.processors.find((p) => p.id === procId);
@@ -2011,6 +2255,7 @@ export class StudioApp {
       this.render();
       return;
     }
+    this.recordTrackballUndo();
     try {
       await client.ripSetField(subIdx, { setScaleMultiplier: { id: procId, value: mul, writeMode: RIP_WRITE_MODE.MEMORY } });
       await client.ripSetField(subIdx, { setScaleDivisor: { id: procId, value: div, writeMode: RIP_WRITE_MODE.MEMORY } });
@@ -2071,6 +2316,7 @@ export class StudioApp {
     const client = this.device.client;
     const subIdx = this.device.rip.subsystemIndex;
     if (!client || !this.device.connected || subIdx === null) return;
+    this.recordTrackballUndo();
     try {
       await client.ripResetProcessor(subIdx, procId);
       await this.loadRipFromDevice();
@@ -5320,7 +5566,7 @@ export class StudioApp {
     q('[data-action="connect-ble"]')?.addEventListener('click', () => this.connectDevice('ble'));
     q('[data-action="connect-ble-all"]')?.addEventListener('click', () => this.connectDevice('ble', { acceptAll: true }));
     q('[data-action="disconnect-device"]')?.addEventListener('click', () => this.disconnectDevice());
-    q('[data-action="reload-device"]')?.addEventListener('click', () => this.loadFromDevice());
+    q('[data-action="reload-device"]')?.addEventListener('click', () => this.reloadFromDevice());
     q('[data-action="save-device"]')?.addEventListener('click', () => this.saveToDevice());
     q('[data-action="discard-device"]')?.addEventListener('click', () => this.discardDeviceChanges());
     q('[data-action="toggle-diff-list"]')?.addEventListener('click', () => {
