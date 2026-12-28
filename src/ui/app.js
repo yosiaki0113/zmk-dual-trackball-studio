@@ -3202,7 +3202,7 @@ export class StudioApp {
                           </div>
 
                           ${isScrollTab ? `
-                            <div class="tb-tile">
+                            <div class="tb-tile ${prof.inertiaEnabled ? 'tb-tile-aml-on' : ''}">
                               <div class="row-between" style="flex-wrap:wrap; gap:10px;">
                                 <label class="tb-switch-row tb-tip" data-tip="${L('ボールを弾いたあと、指を離しても滑らかにスクロールが続いて徐々に止まります。', 'Continues scrolling smoothly with momentum after flicking the ball.')}">
                                   <input type="checkbox" class="tb-switch-input" data-rip-inertia="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" ${prof.inertiaEnabled ? 'checked' : ''} />
@@ -3217,6 +3217,18 @@ export class StudioApp {
                                   </label>
                                 ` : ''}
                               </div>
+                              ${prof.inertiaEnabled ? `
+                                <div class="tb-speed-slider-wrap" style="margin-top:10px;">
+                                  <input type="range" min="1" max="99" step="1" class="rip-range tb-speed-range"
+                                         data-rip-inertia-decay-range="${p.id}"
+                                         value="${Math.max(1, Math.min(99, Math.round(Number(p.inertiaDecayPercent) || 8)))}" />
+                                  <div class="tb-range-marks">
+                                    <span>${L('1% (長く滑る)', '1% (long glide)')}</span>
+                                    <span>50%</span>
+                                    <span>${L('99% (すぐ止まる)', '99% (quick stop)')}</span>
+                                  </div>
+                                </div>
+                              ` : ''}
                             </div>
                           ` : `
                             <div class="tb-tile tb-motion-tile">
@@ -4683,6 +4695,20 @@ export class StudioApp {
     qAll('[data-rip-inertia-decay]').forEach((el) => {
       el.addEventListener('change', (e) => {
         const id = Number(el.dataset.ripInertiaDecay);
+        const val = Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 8)));
+        const rangeEl = this.root.querySelector(`[data-rip-inertia-decay-range="${id}"]`);
+        if (rangeEl) rangeEl.value = String(val);
+        this.updateRipField(id, { setInertiaDecay: { id, decayPercent: val, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaDecayPercent: val });
+      });
+    });
+    qAll('[data-rip-inertia-decay-range]').forEach((el) => {
+      const id = Number(el.dataset.ripInertiaDecayRange);
+      el.addEventListener('input', (e) => {
+        const val = Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 8)));
+        const numEl = this.root.querySelector(`[data-rip-inertia-decay="${id}"]`);
+        if (numEl) numEl.value = String(val);
+      });
+      el.addEventListener('change', (e) => {
         const val = Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 8)));
         this.updateRipField(id, { setInertiaDecay: { id, decayPercent: val, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaDecayPercent: val });
       });
