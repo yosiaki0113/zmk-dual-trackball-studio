@@ -3666,3 +3666,280 @@ input[type="checkbox"] {
     grid-template-rows: repeat(4, 42px);
   }
 }
+
+/* ==========================================================================
+   Site-Wide Modern Studio / Bento Polish (harmonized with Trackball tab)
+   ========================================================================== */
+
+body {
+  background:
+    radial-gradient(1100px 420px at 14% -8%, rgba(0, 113, 227, 0.055), transparent 60%),
+    radial-gradient(900px 380px at 88% -10%, rgba(34, 197, 94, 0.045), transparent 60%),
+    #f4f5f8;
+}
+
+/* Header & Navigation */
+.app-header {
+  background: rgba(255, 255, 255, 0.84);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.065);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.brand-icon {
+  background: linear-gradient(145deg, #2b2d31 0%, #141518 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.nav-bar {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.065);
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.nav-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #eef0f4;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.nav-tab {
+  border-bottom: none;
+  border-radius: 9px;
+  padding: 7px 15px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nav-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.nav-tab.active {
+  background: #ffffff;
+  color: var(--text-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+/* Unified Buttons & Form Controls */
+.btn {
+  border-color: rgba(0, 0, 0, 0.11);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.btn:hover:not(:disabled) {
+  background: #f8f9fb;
+  border-color: rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.btn-primary {
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.24);
+}
+
+.select-input,
+.num-input,
+.text-input {
+  border-color: rgba(0, 0, 0, 0.11);
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.select-input:hover,
+.num-input:hover,
+.text-input:hover {
+  border-color: rgba(0, 0, 0, 0.2);
+}
+
+/* Unified Bento Panels & Keyboard Stage */
+.panel,
+.keyboard-stage {
+  border: 1px solid rgba(0, 0, 0, 0.075);
+  border-radius: 18px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.035), 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.half-grid {
+  background: linear-gradient(180deg, #eff1f6 0%, #e4e7ef 100%);
+  border: 1px solid rgba(0, 0, 0, 0.065);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.92), 0 6px 18px rgba(0, 0, 0, 0.05);
+}
+
+.keycap {
+  border-radius: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.06), 0 1px 0 rgba(0, 0, 0, 0.09), inset 0 1px 0 #ffffff;
+}
+
+.keycap:hover {
+  transform: translateY(-1px);
+  border-color: rgba(0, 113, 227, 0.45);
+  box-shadow: 0 5px 12px rgba(0, 113, 227, 0.12), 0 1px 0 rgba(0, 0, 0, 0.1);
+}
+
+.keycap.selected {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.22), 0 6px 14px rgba(0, 113, 227, 0.32);
+}
+
+/* Layer Tabs */
+.layer-tab {
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.035);
+}
+
+.layer-tab:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.06);
+}
+
+/* Key Inspector, Behavior Pills & Picker */
+.behavior-pill {
+  background: #f8f9fb;
+  border: 1px solid rgba(0, 0, 0, 0.065);
+  border-radius: 11px;
+  padding: 9px 11px;
+}
+
+.behavior-pill:hover {
+  background: #f0f3f8;
+  border-color: rgba(0, 113, 227, 0.28);
+}
+
+.behavior-pill.active {
+  background: linear-gradient(180deg, rgba(0, 113, 227, 0.12) 0%, rgba(0, 113, 227, 0.07) 100%);
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.12);
+}
+
+.cat-tab {
+  background: #eef0f4;
+  border-color: transparent;
+}
+
+.cat-tab:hover {
+  background: #e3e6ed;
+}
+
+.cat-tab.active {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.keycode-btn {
+  border-radius: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.075);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.035);
+}
+
+.keycode-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 113, 227, 0.13);
+}
+
+.keycode-btn.active {
+  box-shadow: 0 3px 10px rgba(0, 113, 227, 0.3);
+}
+
+/* Combos & Macros Slot Sidebar + Editor */
+.slot-item {
+  background: #f8f9fb;
+  border: 1px solid rgba(0, 0, 0, 0.055);
+  border-radius: 13px;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.slot-item:hover {
+  background: #ffffff;
+  border-color: rgba(0, 113, 227, 0.32);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.05);
+}
+
+.slot-item.active {
+  background: linear-gradient(180deg, #f3f8ff 0%, #eaf3ff 100%);
+  border-color: var(--accent);
+  box-shadow: 0 3px 12px rgba(0, 113, 227, 0.14);
+}
+
+.inline-picker-box {
+  background: #f8f9fb;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-radius: 14px;
+  padding: 14px;
+}
+
+.macro-step-row {
+  background: #f8f9fb;
+  border: 1px solid rgba(0, 0, 0, 0.065);
+  border-radius: 12px;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.macro-step-row:hover {
+  border-color: rgba(0, 113, 227, 0.28);
+  background: #ffffff;
+}
+
+.macro-step-row.active {
+  background: #f3f8ff;
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.12);
+}
+
+/* Gesture Cards */
+.gesture-slot {
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.gesture-slot:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 113, 227, 0.12);
+}
+
+/* Modals & Device Bar */
+.modal-card {
+  border-radius: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18), 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+.device-bar {
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.035);
+}
+
+/* Slim Modern Scrollbars */
+.keycode-grid::-webkit-scrollbar,
+.code-block::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.keycode-grid::-webkit-scrollbar-track,
+.code-block::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.keycode-grid::-webkit-scrollbar-thumb,
+.code-block::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: 999px;
+}
+
+.keycode-grid::-webkit-scrollbar-thumb:hover,
+.code-block::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.28);
+}
