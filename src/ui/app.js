@@ -2275,9 +2275,10 @@ export class StudioApp {
       const ledColor = LAYER_LED_COLORS[(this.device.layerLed.colors[idx] ?? 0) & 0x07] || LAYER_LED_COLORS[0];
       return `
         <div class="layer-tab-wrap ${this.ui.ledPopLayer === idx ? 'open' : ''}" data-led-pop-wrap="${idx}">
-          <button type="button" class="layer-tab ${active ? 'active' : ''}" data-layer-idx="${idx}">
+          <button type="button" class="layer-tab ${active ? 'active' : ''}" data-layer-idx="${idx}" title="${L('クリックで切替 / ダブルクリックまたは✎で名前変更', 'Click to switch / Double-click or click ✎ to rename')}">
             <span>${idx}: ${escapeHtml(layer.name)}</span>
             <span class="layer-led-mini ${ledColor.isOff ? 'is-off' : ''}" style="--led:${ledColor.hex}; --led-border:${ledColor.border};" title="${escapeHtml(L(`LED: ${ledColor.name}`, `LED: ${ledColor.nameEn || ledColor.name}`))}"></span>
+            <span class="layer-rename-btn" role="button" tabindex="0" data-rename-layer-idx="${idx}" title="${L('名前変更', 'Rename')}" aria-label="${L('名前変更', 'Rename')}">✎</span>
           </button>
           ${this.renderLedPopover(idx)}
         </div>
@@ -2288,12 +2289,6 @@ export class StudioApp {
       <div class="layer-bar">
         <div class="layer-tabs">
           ${tabs}
-          <button type="button" class="btn btn-sm" data-action="add-layer">${this.t('addLayer')}</button>
-        </div>
-        <div class="layer-actions">
-          <button type="button" class="btn btn-sm" data-action="rename-layer">${this.t('renameLayer')}</button>
-          <button type="button" class="btn btn-sm" data-action="dup-layer">${this.t('dupLayer')}</button>
-          <button type="button" class="btn btn-sm btn-danger" data-action="del-layer" ${this.config.layers.length <= 1 ? 'disabled' : ''}>${this.t('delLayer')}</button>
         </div>
       </div>
     `;
@@ -4167,59 +4162,46 @@ export class StudioApp {
     });
 
     // Layer actions
-    qAll('[data-layer-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.ui.activeLayer = Number(btn.dataset.layerIdx);
-        this.render();
-      });
-    });
-
-    q('[data-action="add-layer"]')?.addEventListener('click', () => {
-      const idx = this.config.layers.length;
-      const colors = ['#7c6eff', '#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa'];
-      this.commitChange((c) => {
-        c.layers.push({
-          name: `LAYER_${idx}`,
-          short: `L${idx}`,
-          color: colors[idx % colors.length],
-          bindings: Array.from({ length: KEY_COUNT }, () => ({ type: 'trans' }))
-        });
-      });
-      this.ui.activeLayer = idx;
-      this.render();
-    });
-
-    q('[data-action="rename-layer"]')?.addEventListener('click', () => {
-      const cur = this.config.layers[this.ui.activeLayer];
-      const next = window.prompt(L('レイヤー名を入力', 'Layer name'), cur.name);
+    const promptRenameLayer = (idx) => {
+      const cur = this.config.layers[idx];
+      if (!cur) return;
+      const next = window.prompt(L(`レイヤー ${idx} の名前を入力`, `Layer ${idx} name`), cur.name);
       if (next && next.trim()) {
         this.commitChange((c) => {
-          const l = c.layers[this.ui.activeLayer];
+          const l = c.layers[idx];
+          if (!l) return;
           l.name = next.trim().toUpperCase();
           l.short = l.name.slice(0, 6);
         });
       }
+    };
+
+    qAll('[data-layer-idx]').forEach((btn) => {
+      const idx = Number(btn.dataset.layerIdx);
+      btn.addEventListener('click', () => {
+        this.ui.activeLayer = idx;
+        this.render();
+      });
+      btn.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        promptRenameLayer(idx);
+      });
     });
 
-    q('[data-action="dup-layer"]')?.addEventListener('click', () => {
-      const src = clone(this.config.layers[this.ui.activeLayer]);
-      src.name = `${src.name}_COPY`;
-      src.short = src.name.slice(0, 6);
-      this.commitChange((c) => {
-        c.layers.push(src);
+    qAll('[data-rename-layer-idx]').forEach((el) => {
+      const idx = Number(el.dataset.renameLayerIdx);
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        promptRenameLayer(idx);
       });
-      this.ui.activeLayer = this.config.layers.length - 1;
-      this.render();
-    });
-
-    q('[data-action="del-layer"]')?.addEventListener('click', () => {
-      if (this.config.layers.length <= 1) return;
-      const idx = this.ui.activeLayer;
-      this.commitChange((c) => {
-        c.layers.splice(idx, 1);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          promptRenameLayer(idx);
+        }
       });
-      this.ui.activeLayer = Math.max(0, idx - 1);
-      this.render();
     });
 
     // Layer LED live controls

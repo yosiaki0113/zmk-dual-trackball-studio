@@ -588,6 +588,34 @@ code {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
 }
 
+.layer-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 1px;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.layer-tab:hover .layer-rename-btn,
+.layer-tab.active .layer-rename-btn {
+  opacity: 0.8;
+}
+
+.layer-rename-btn:hover {
+  opacity: 1 !important;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.layer-tab.active .layer-rename-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 .layer-actions {
   display: flex;
   align-items: center;
