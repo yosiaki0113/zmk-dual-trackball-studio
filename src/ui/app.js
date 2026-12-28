@@ -2806,6 +2806,14 @@ export class StudioApp {
     `;
   }
 
+  getRipNumpadSelector(procId, field) {
+    if (field === 'speed') return `[data-rip-pct="${procId}"]`;
+    if (field === 'rot') return `[data-rip-rot="${procId}"]`;
+    if (field === 'amlAct') return `[data-rip-aml-act="${procId}"]`;
+    if (field === 'amlDeact') return `[data-rip-aml-deact="${procId}"]`;
+    return `[data-rip-pct="${procId}"]`;
+  }
+
   openRipNumpad(procId, field, currentVal, side = null, modeKey = null) {
     const cur = this.ui.ripNumpad;
     if (cur && cur.procId === procId && cur.field === field && cur.modeKey === modeKey) return;
@@ -2818,8 +2826,7 @@ export class StudioApp {
       fresh: true
     };
     this.render();
-    const sel = field === 'speed' ? `[data-rip-pct="${procId}"]` : `[data-rip-rot="${procId}"]`;
-    const inputEl = this.root.querySelector(sel);
+    const inputEl = this.root.querySelector(this.getRipNumpadSelector(procId, field));
     if (inputEl) {
       inputEl.focus();
       inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
@@ -2857,7 +2864,7 @@ export class StudioApp {
     } else if (/^[0-9]$/.test(key)) {
       const nextRaw = np.fresh ? key : `${np.value}${key}`;
       const cleaned = sanitizeIntInput(nextRaw, allowNeg);
-      const maxLen = allowNeg && cleaned.startsWith('-') ? 5 : 4;
+      const maxLen = np.field === 'amlDeact' ? 5 : (allowNeg && cleaned.startsWith('-') ? 5 : 4);
       if (cleaned.length <= maxLen) {
         np.value = cleaned;
         np.fresh = false;
@@ -2869,9 +2876,8 @@ export class StudioApp {
   syncRipNumpadDom() {
     const np = this.ui.ripNumpad;
     if (!np) return;
-    const unit = np.field === 'speed' ? '%' : '°';
-    const sel = np.field === 'speed' ? `[data-rip-pct="${np.procId}"]` : `[data-rip-rot="${np.procId}"]`;
-    const inputEl = this.root.querySelector(sel);
+    const unit = np.field === 'speed' ? '%' : (np.field === 'rot' ? '°' : ' ms');
+    const inputEl = this.root.querySelector(this.getRipNumpadSelector(np.procId, np.field));
     if (inputEl && inputEl.value !== np.value) inputEl.value = np.value;
     const dispEl = this.root.querySelector('.rip-numpad-display');
     if (dispEl) dispEl.textContent = `${np.value || '0'}${unit}`;
@@ -2891,6 +2897,12 @@ export class StudioApp {
         const { mul, div } = percentToScale(intPct);
         this.updateRipScale(procId, mul, div);
       }
+    } else if (field === 'amlAct') {
+      const activationDelayMs = Math.max(0, Math.min(1000, Math.round(Number(raw) || 0)));
+      this.updateRipField(procId, { setTempLayerActivationDelay: { id: procId, activationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerActivationDelayMs: activationDelayMs });
+    } else if (field === 'amlDeact') {
+      const deactivationDelayMs = Math.max(100, Math.min(10000, Math.round(Number(raw) || 500)));
+      this.updateRipField(procId, { setTempLayerDeactivationDelay: { id: procId, deactivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerDeactivationDelayMs: deactivationDelayMs });
     } else {
       const value = Math.max(-180, Math.min(180, Math.round(Number(raw) || 0)));
       if (side && modeKey) {
@@ -2905,10 +2917,19 @@ export class StudioApp {
     const np = this.ui.ripNumpad;
     if (!np || np.procId !== procId || np.field !== field) return '';
     const isRot = field === 'rot';
-    const unit = isRot ? '°' : '%';
-    const rangeHint = isRot ? '-180 〜 180°' : '1 〜 1000%';
+    const unit = isRot ? '°' : (field === 'speed' ? '%' : ' ms');
+    const rangeHint = isRot
+      ? '-180 〜 180°'
+      : (field === 'amlAct' ? '0 〜 1000 ms' : (field === 'amlDeact' ? '100 〜 10000 ms' : '1 〜 1000%'));
+    const ariaLabel = isRot
+      ? L('回転角度 電卓パッド', 'Rotation number pad')
+      : (field === 'amlAct'
+        ? L('打鍵後の無効時間 電卓パッド', 'Prior key idle number pad')
+        : (field === 'amlDeact'
+          ? L('解除タイムアウト 電卓パッド', 'Release timeout number pad')
+          : L('速度 電卓パッド', 'Speed number pad')));
     return `
-      <div class="rip-numpad" role="dialog" aria-label="${isRot ? L('回転角度 電卓パッド', 'Rotation number pad') : L('速度 電卓パッド', 'Speed number pad')}">
+      <div class="rip-numpad" role="dialog" aria-label="${ariaLabel}">
         <div class="rip-numpad-head">
           <div>
             <div class="rip-numpad-display">${escapeHtml(np.value || '0')}${unit}</div>
@@ -3012,7 +3033,16 @@ export class StudioApp {
                         </button>
                       </div>
 
-                      ${!isGestureTab ? `
+                      ${!isGestureTab ? (() => {
+                        const rotDeg = Math.max(-180, Math.min(180, Math.round(Number(prof.rotationDegrees) || 0)));
+                        const rotRad = (rotDeg - 90) * Math.PI / 180;
+                        const kx = (36 + 22 * Math.cos(rotRad)).toFixed(1);
+                        const ky = (36 + 22 * Math.sin(rotRad)).toFixed(1);
+                        const dzVal = Math.max(0, Math.min(200, Number(isLeftBall ? this.device.deadzone.left : this.device.deadzone.right) || 0));
+                        const accelVal = Math.max(0, Math.min(100, Number(isLeftBall ? (this.device.deadzone.accelLeft ?? 0) : (this.device.deadzone.accelRight ?? 0)) || 0));
+                        const accelY = (82 - (accelVal / 100) * 68).toFixed(1);
+                        const accelMaxMult = (1 + accelVal * 0.04).toFixed(1);
+                        return `
                         <div class="tb-grid-2">
                           <div class="field numpad-anchor">
                             <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールの移動感度（1%〜1000%、100%＝標準）。スクロールは 5〜15% 程度が目安です。クリックで電卓パッドが開きます。', 'Movement speed (1–1000%, 100% = raw). 5–15% is typical for scrolling. Click to open numpad.')}">${L('速度 (%)', 'Speed (%)')}</label>
@@ -3023,14 +3053,23 @@ export class StudioApp {
                             </div>
                             ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'speed') : ''}
                           </div>
-                          <div class="field numpad-anchor">
-                            <label class="field-label tb-tip tb-tip-label" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。水平に動かして斜めに進むときに調整します。', 'Rotates sensor axes (-180° to 180°) to match your hand/ball angle.')}">${L('回転角度 (°)', 'Rotation (°)')}</label>
-                            <div class="pct-row">
-                              <input type="text" inputmode="numeric" class="num-input" data-rip-rot="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
-                                     value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : Math.round(Number(prof.rotationDegrees) || 0)}" />
-                              <span class="pct-unit">°</span>
+                          <div class="field">
+                            <label class="field-label tb-tip tb-tip-label" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。円形ダイヤルをドラッグまたはクリックして調整します。', 'Rotates sensor axes (-180° to 180°). Drag or click the circular dial to adjust.')}">${L('回転角度 (°)', 'Rotation (°)')}</label>
+                            <div class="rot-dial-wrap">
+                              <svg class="rot-dial" viewBox="0 0 72 72" role="slider" aria-label="${L('回転角度', 'Rotation angle')}" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="${rotDeg}"
+                                   data-rip-rot-dial="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}">
+                                <circle class="rot-dial-ring" cx="36" cy="36" r="28" />
+                                <line class="rot-dial-tick" x1="36" y1="8" x2="36" y2="12" />
+                                <line class="rot-dial-tick" x1="64" y1="36" x2="60" y2="36" />
+                                <line class="rot-dial-tick" x1="36" y1="64" x2="36" y2="60" />
+                                <line class="rot-dial-tick" x1="8" y1="36" x2="12" y2="36" />
+                                <line class="rot-dial-hand" x1="36" y1="36" x2="${kx}" y2="${ky}" />
+                                <circle class="rot-dial-center" cx="36" cy="36" r="2.8" />
+                                <circle class="rot-dial-knob" cx="${kx}" cy="${ky}" r="4.8" />
+                              </svg>
+                              <span class="rot-dial-val" data-rot-val="${p.id}:${side}:${activeSubTab}">${rotDeg}°</span>
+                              <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-reset="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" title="${L('0°に戻す', 'Reset to 0°')}">0°</button>
                             </div>
-                            ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'rot') : ''}
                           </div>
                         </div>
 
@@ -3046,11 +3085,11 @@ export class StudioApp {
                         <div class="tb-grid-2">
                           <div class="field">
                             <label class="field-label tb-tip tb-tip-label" data-tip="${L('斜めブレを抑えて水平（X軸）または垂直（Y軸）へ真っ直ぐ動かしやすくします。', 'Locks small diagonal drift to horizontal (X) or vertical (Y) axis.')}">${L('軸スナップ', 'Axis snap')}</label>
-                            <select class="select-input" style="width:100%" data-rip-snap="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}">
-                              <option value="${RIP_AXIS_SNAP.NONE}" ${prof.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'selected' : ''}>${L('なし', 'None')}</option>
-                              <option value="${RIP_AXIS_SNAP.X}" ${prof.axisSnapMode === RIP_AXIS_SNAP.X ? 'selected' : ''}>${L('X軸 (水平優先)', 'X axis (horizontal)')}</option>
-                              <option value="${RIP_AXIS_SNAP.Y}" ${prof.axisSnapMode === RIP_AXIS_SNAP.Y ? 'selected' : ''}>${L('Y軸 (垂直優先)', 'Y axis (vertical)')}</option>
-                            </select>
+                            <div class="rip-mode-seg rip-snap-seg" role="radiogroup" aria-label="${L('軸スナップ', 'Axis snap')}">
+                              <button type="button" role="radio" aria-checked="${prof.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'true' : 'false'}" class="rip-mode-btn ${prof.axisSnapMode === RIP_AXIS_SNAP.NONE ? 'active' : ''}" data-rip-snap-btn="${p.id}:${side}:${activeSubTab}:${RIP_AXIS_SNAP.NONE}">${L('なし', 'None')}</button>
+                              <button type="button" role="radio" aria-checked="${prof.axisSnapMode === RIP_AXIS_SNAP.X ? 'true' : 'false'}" class="rip-mode-btn ${prof.axisSnapMode === RIP_AXIS_SNAP.X ? 'active' : ''}" data-rip-snap-btn="${p.id}:${side}:${activeSubTab}:${RIP_AXIS_SNAP.X}">${L('X軸', 'X axis')}</button>
+                              <button type="button" role="radio" aria-checked="${prof.axisSnapMode === RIP_AXIS_SNAP.Y ? 'true' : 'false'}" class="rip-mode-btn ${prof.axisSnapMode === RIP_AXIS_SNAP.Y ? 'active' : ''}" data-rip-snap-btn="${p.id}:${side}:${activeSubTab}:${RIP_AXIS_SNAP.Y}">${L('Y軸', 'Y axis')}</button>
+                            </div>
                           </div>
                           ${isScrollTab ? `
                             <div class="field">
@@ -3070,25 +3109,44 @@ export class StudioApp {
                             </div>
                           ` : `
                             <div class="field">
-                              <label class="field-label tb-tip tb-tip-label" data-tip="${L('指定カウント未満のわずかな揺れを無視し、タイピング中のカーソル誤作動やオートマウス誤発動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold to prevent accidental cursor/AML triggers (typical: 5–20).')}">${L('デッドゾーン (カウント / 0=無効)', 'Deadzone (counts / 0=off)')}</label>
-                              <input type="number" min="0" max="200" step="1" class="num-input"
+                              <div class="row-between">
+                                <label class="field-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('指定カウント未満のわずかな揺れを無視し、タイピング中のカーソル誤作動やオートマウス誤発動を防ぎます（目安: 5〜20）。', 'Ignores tiny movements below this count threshold to prevent accidental cursor/AML triggers (typical: 5–20).')}">${L('デッドゾーン', 'Deadzone')}</label>
+                                <span class="rip-range-val" data-rip-dz-val="${side}">${dzVal > 0 ? `${dzVal} ${L('カウント', 'cnt')}` : L('0 (無効)', '0 (off)')}</span>
+                              </div>
+                              <input type="range" min="0" max="200" step="1" class="rip-range"
                                      data-rip-dz="${side}"
-                                     value="${isLeftBall ? this.device.deadzone.left : this.device.deadzone.right}"
+                                     value="${dzVal}"
                                      ${this.device.deadzone.supported ? '' : 'disabled'} />
                             </div>
                           `}
                         </div>
 
                         ${isCursorTab ? `
-                          <div class="tb-grid-2">
-                            <div class="field">
-                              <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボールを速く転がすほどカーソル移動量を自動で加速します（0=無効、目安: 20〜60）。ゆっくり動かすと精密操作のままです。', 'Boosts cursor speed on fast flicks while keeping slow movements precise (0 = off, typical: 20–60).')}">${L('加速度 (0=無効〜100)', 'Acceleration (0=off–100)')}</label>
-                              <input type="number" min="0" max="100" step="5" class="num-input"
-                                     data-rip-accel="${side}"
-                                     value="${isLeftBall ? (this.device.deadzone.accelLeft ?? 0) : (this.device.deadzone.accelRight ?? 0)}"
-                                     ${this.device.deadzone.supported ? '' : 'disabled'} />
+                          <div class="field">
+                            <div class="row-between" style="margin-bottom:4px;">
+                              <label class="field-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('横軸＝カーソル移動量、縦軸＝加速倍率。グラフ上を上下にドラッグしてカーブを調整します（0=無効、目安: 20〜60）。', 'X = cursor movement, Y = acceleration multiplier. Drag vertically on the graph to shape the curve (0 = off, typical: 20–60).')}">${L('加速度カーブ', 'Acceleration curve')}</label>
+                              <div class="row-gap" style="gap:6px;">
+                                <span class="rip-range-val" data-rip-accel-val="${side}">${accelVal > 0 ? `${accelVal} (${L('最大', 'max')} ${accelMaxMult}x)` : L('0 (無効 / 1.0x)', '0 (off / 1.0x)')}</span>
+                                <button type="button" class="btn btn-sm rip-rot-zero" data-rip-accel-reset="${side}" ${this.device.deadzone.supported ? '' : 'disabled'}>0</button>
+                              </div>
                             </div>
-                            <div class="field"></div>
+                            <svg class="accel-graph ${this.device.deadzone.supported ? '' : 'is-disabled'}" viewBox="0 0 240 104" role="slider" aria-label="${L('加速度カーブ', 'Acceleration curve')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${accelVal}"
+                                 data-rip-accel-graph="${side}" data-disabled="${this.device.deadzone.supported ? '0' : '1'}">
+                              <line class="accel-grid" x1="32" y1="14" x2="222" y2="14" />
+                              <line class="accel-grid" x1="32" y1="31" x2="222" y2="31" />
+                              <line class="accel-grid" x1="32" y1="48" x2="222" y2="48" />
+                              <line class="accel-grid" x1="32" y1="65" x2="222" y2="65" />
+                              <line class="accel-axis" x1="32" y1="12" x2="32" y2="82" />
+                              <line class="accel-axis" x1="32" y1="82" x2="226" y2="82" />
+                              <text class="accel-tick-lbl" x="28" y="17" text-anchor="end">5x</text>
+                              <text class="accel-tick-lbl" x="28" y="51" text-anchor="end">3x</text>
+                              <text class="accel-tick-lbl" x="28" y="85" text-anchor="end">1x</text>
+                              <text class="accel-axis-lbl" x="4" y="10">${L('加速', 'Accel')}</text>
+                              <text class="accel-axis-lbl" x="128" y="99" text-anchor="middle">${L('カーソル移動量 →', 'Cursor speed →')}</text>
+                              <path class="accel-area" d="M 32 82 L 46 82 L 222 ${accelY} L 222 82 Z" />
+                              <polyline class="accel-line" points="32,82 46,82 222,${accelY}" />
+                              <circle class="accel-handle" cx="222" cy="${accelY}" r="5.5" />
+                            </svg>
                           </div>
                         ` : ''}
 
@@ -3106,19 +3164,29 @@ export class StudioApp {
                                     ${this.config.layers.map((l, idx) => `<option value="${idx}" ${p.tempLayerLayer === idx ? 'selected' : ''}>${idx}: ${escapeHtml(l.name)}</option>`).join('')}
                                   </select>
                                 </div>
-                                <div class="field">
-                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。', 'Blocks Auto Mouse Layer for this many ms after any key press to prevent typing mishaps.')}">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
-                                  <input type="number" min="0" max="1000" step="10" class="num-input" data-rip-aml-act="${p.id}" value="${p.tempLayerActivationDelayMs}" />
+                                <div class="field numpad-anchor">
+                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('キーを押してから指定時間(ms)以内は、ボールに触れてもオートマウスレイヤーが発動しません（タイピング中の誤作動防止）。クリックで電卓パッドが開きます。', 'Blocks Auto Mouse Layer for this many ms after any key press to prevent typing mishaps. Click to open numpad.')}">${L('打鍵後の無効時間 (ms)', 'Prior key idle (ms)')}</label>
+                                  <div class="pct-row">
+                                    <input type="text" inputmode="numeric" class="num-input" data-rip-aml-act="${p.id}"
+                                           value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'amlAct' ? escapeHtml(this.ui.ripNumpad.value) : p.tempLayerActivationDelayMs}" />
+                                    <span class="pct-unit">ms</span>
+                                  </div>
+                                  ${this.renderRipNumpad(p.id, 'amlAct')}
                                 </div>
-                                <div class="field">
-                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボール操作が止まってから自動でマウスレイヤーを解除するまでの待ち時間(ms)。', 'Time in ms after ball stops moving before deactivating the mouse layer.')}">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
-                                  <input type="number" min="100" max="10000" step="50" class="num-input" data-rip-aml-deact="${p.id}" value="${p.tempLayerDeactivationDelayMs}" />
+                                <div class="field numpad-anchor">
+                                  <label class="field-label tb-tip tb-tip-label" data-tip="${L('ボール操作が止まってから自動でマウスレイヤーを解除するまでの待ち時間(ms)。クリックで電卓パッドが開きます。', 'Time in ms after ball stops moving before deactivating the mouse layer. Click to open numpad.')}">${L('解除タイムアウト (ms)', 'Release timeout (ms)')}</label>
+                                  <div class="pct-row">
+                                    <input type="text" inputmode="numeric" class="num-input" data-rip-aml-deact="${p.id}"
+                                           value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'amlDeact' ? escapeHtml(this.ui.ripNumpad.value) : p.tempLayerDeactivationDelayMs}" />
+                                    <span class="pct-unit">ms</span>
+                                  </div>
+                                  ${this.renderRipNumpad(p.id, 'amlDeact')}
                                 </div>
                               </div>
                             ` : ''}
                           </div>
                         ` : ''}
-                      ` : `
+                      `; })() : `
                         <div class="gesture-pane">
                           <div class="row-between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
                             <span class="muted" style="font-size:11.5px;">
@@ -4314,31 +4382,57 @@ export class StudioApp {
         }
       });
     });
-    qAll('[data-rip-rot]').forEach((el) => {
-      const id = Number(el.dataset.ripRot);
-      const side = el.dataset.ripSide || null;
-      const modeKey = el.dataset.ripModeKey || null;
-      el.addEventListener('click', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
-      el.addEventListener('focus', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
-      el.addEventListener('input', (e) => {
-        const cleaned = sanitizeIntInput(e.target.value, true);
-        e.target.value = cleaned;
-        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'rot') {
-          this.ui.ripNumpad.value = cleaned;
-          this.ui.ripNumpad.fresh = false;
-          this.syncRipNumpadDom();
-        }
+    qAll('[data-rip-rot-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.updateTrackballProfileField(Number(btn.dataset.ripRotReset), btn.dataset.ripSide, btn.dataset.ripModeKey, { rotationDegrees: 0 });
       });
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          this.commitRipNumpad(e.target.value);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          this.ui.ripNumpad = null;
-          this.render();
-        }
+    });
+    qAll('[data-rip-rot-dial]').forEach((svg) => {
+      const id = Number(svg.dataset.ripRotDial);
+      const side = svg.dataset.ripSide;
+      const modeKey = svg.dataset.ripModeKey;
+      const hand = svg.querySelector('.rot-dial-hand');
+      const knob = svg.querySelector('.rot-dial-knob');
+      const valEl = this.root.querySelector(`[data-rot-val="${id}:${side}:${modeKey}"]`);
+      let curDeg = Number(svg.getAttribute('aria-valuenow')) || 0;
+      let dragging = false;
+      const calcDeg = (e) => {
+        const rect = svg.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let deg = Math.round(Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90);
+        if (deg > 180) deg -= 360;
+        if (deg < -180) deg += 360;
+        return deg;
+      };
+      const applyVisual = (deg) => {
+        curDeg = deg;
+        const rad = (deg - 90) * Math.PI / 180;
+        const kx = (36 + 22 * Math.cos(rad)).toFixed(1);
+        const ky = (36 + 22 * Math.sin(rad)).toFixed(1);
+        if (hand) { hand.setAttribute('x2', kx); hand.setAttribute('y2', ky); }
+        if (knob) { knob.setAttribute('cx', kx); knob.setAttribute('cy', ky); }
+        svg.setAttribute('aria-valuenow', String(deg));
+        if (valEl) valEl.textContent = `${deg}°`;
+      };
+      svg.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        applyVisual(calcDeg(e));
       });
+      svg.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        applyVisual(calcDeg(e));
+      });
+      const finish = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+        this.updateTrackballProfileField(id, side, modeKey, { rotationDegrees: curDeg });
+      };
+      svg.addEventListener('pointerup', finish);
+      svg.addEventListener('pointercancel', finish);
     });
     qAll('[data-numpad-key]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -4368,9 +4462,10 @@ export class StudioApp {
         this.updateTrackballProfileField(Number(el.dataset.ripInvy), el.dataset.ripSide, el.dataset.ripModeKey, { yInvert: e.target.checked });
       });
     });
-    qAll('[data-rip-snap]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        this.updateTrackballProfileField(Number(el.dataset.ripSnap), el.dataset.ripSide, el.dataset.ripModeKey, { axisSnapMode: Number(e.target.value) || 0 });
+    qAll('[data-rip-snap-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [idStr, side, modeKey, snapStr] = btn.dataset.ripSnapBtn.split(':');
+        this.updateTrackballProfileField(Number(idStr), side, modeKey, { axisSnapMode: Number(snapStr) || 0 });
       });
     });
     qAll('[data-rip-inertia]').forEach((el) => {
@@ -4385,10 +4480,56 @@ export class StudioApp {
         this.updateRipField(id, { setInertiaDecay: { id, decayPercent: val, writeMode: RIP_WRITE_MODE.MEMORY } }, { inertiaDecayPercent: val });
       });
     });
-    qAll('[data-rip-accel]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        this.updateAccel(el.dataset.ripAccel, e.target.value);
+    qAll('[data-rip-accel-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.updateAccel(btn.dataset.ripAccelReset, 0);
       });
+    });
+    qAll('[data-rip-accel-graph]').forEach((svg) => {
+      if (svg.dataset.disabled === '1') return;
+      const side = svg.dataset.ripAccelGraph;
+      const area = svg.querySelector('.accel-area');
+      const line = svg.querySelector('.accel-line');
+      const handle = svg.querySelector('.accel-handle');
+      const valEl = this.root.querySelector(`[data-rip-accel-val="${side}"]`);
+      let curVal = Number(svg.getAttribute('aria-valuenow')) || 0;
+      let dragging = false;
+      const calcVal = (e) => {
+        const rect = svg.getBoundingClientRect();
+        const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 104;
+        return Math.max(0, Math.min(100, Math.round(((82 - svgY) / 68) * 100)));
+      };
+      const applyVisual = (v) => {
+        curVal = v;
+        const ay = (82 - (v / 100) * 68).toFixed(1);
+        if (area) area.setAttribute('d', `M 32 82 L 46 82 L 222 ${ay} L 222 82 Z`);
+        if (line) line.setAttribute('points', `32,82 46,82 222,${ay}`);
+        if (handle) handle.setAttribute('cy', ay);
+        svg.setAttribute('aria-valuenow', String(v));
+        if (valEl) {
+          valEl.textContent = v > 0
+            ? `${v} (${L('最大', 'max')} ${(1 + v * 0.04).toFixed(1)}x)`
+            : L('0 (無効 / 1.0x)', '0 (off / 1.0x)');
+        }
+      };
+      svg.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        applyVisual(calcVal(e));
+      });
+      svg.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        applyVisual(calcVal(e));
+      });
+      const finish = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+        this.updateAccel(side, curVal);
+      };
+      svg.addEventListener('pointerup', finish);
+      svg.addEventListener('pointercancel', finish);
     });
     qAll('[data-rip-aml-en]').forEach((el) => {
       el.addEventListener('change', async (e) => {
@@ -4414,22 +4555,62 @@ export class StudioApp {
       });
     });
     qAll('[data-rip-aml-act]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripAmlAct);
-        const activationDelayMs = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0)));
-        this.updateRipField(id, { setTempLayerActivationDelay: { id, activationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerActivationDelayMs: activationDelayMs });
+      const id = Number(el.dataset.ripAmlAct);
+      el.addEventListener('click', () => this.openRipNumpad(id, 'amlAct', el.value));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'amlAct', el.value));
+      el.addEventListener('input', (e) => {
+        const cleaned = sanitizeIntInput(e.target.value, false);
+        e.target.value = cleaned;
+        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'amlAct') {
+          this.ui.ripNumpad.value = cleaned;
+          this.ui.ripNumpad.fresh = false;
+          this.syncRipNumpadDom();
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitRipNumpad(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.ui.ripNumpad = null;
+          this.render();
+        }
       });
     });
     qAll('[data-rip-aml-deact]').forEach((el) => {
-      el.addEventListener('change', (e) => {
-        const id = Number(el.dataset.ripAmlDeact);
-        const deactivationDelayMs = Math.max(50, Number(e.target.value) || 500);
-        this.updateRipField(id, { setTempLayerDeactivationDelay: { id, deactivationDelayMs, writeMode: RIP_WRITE_MODE.MEMORY } }, { tempLayerDeactivationDelayMs: deactivationDelayMs });
+      const id = Number(el.dataset.ripAmlDeact);
+      el.addEventListener('click', () => this.openRipNumpad(id, 'amlDeact', el.value));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'amlDeact', el.value));
+      el.addEventListener('input', (e) => {
+        const cleaned = sanitizeIntInput(e.target.value, false);
+        e.target.value = cleaned;
+        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'amlDeact') {
+          this.ui.ripNumpad.value = cleaned;
+          this.ui.ripNumpad.fresh = false;
+          this.syncRipNumpadDom();
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitRipNumpad(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.ui.ripNumpad = null;
+          this.render();
+        }
       });
     });
     qAll('[data-rip-dz]').forEach((el) => {
+      const side = el.dataset.ripDz;
+      el.addEventListener('input', (e) => {
+        const v = Number(e.target.value) || 0;
+        const valEl = this.root.querySelector(`[data-rip-dz-val="${side}"]`);
+        if (valEl) valEl.textContent = v > 0 ? `${v} ${L('カウント', 'cnt')}` : L('0 (無効)', '0 (off)');
+      });
       el.addEventListener('change', (e) => {
-        this.updateDeadzone(el.dataset.ripDz, e.target.value);
+        this.updateDeadzone(side, e.target.value);
       });
     });
 
