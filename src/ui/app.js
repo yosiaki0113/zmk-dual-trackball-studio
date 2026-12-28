@@ -3077,8 +3077,26 @@ export class StudioApp {
                       ${!isGestureTab ? (() => {
                         const rotDeg = Math.max(-180, Math.min(180, Math.round(Number(prof.rotationDegrees) || 0)));
                         const rotRad = (rotDeg - 90) * Math.PI / 180;
-                        const kx = (36 + 22 * Math.cos(rotRad)).toFixed(1);
-                        const ky = (36 + 22 * Math.sin(rotRad)).toFixed(1);
+                        const kx = (44 + 28 * Math.cos(rotRad)).toFixed(1);
+                        const ky = (44 + 28 * Math.sin(rotRad)).toFixed(1);
+                        const arcDeg = rotDeg === 180 ? 179.9 : (rotDeg === -180 ? -179.9 : rotDeg);
+                        const arcRad = (arcDeg - 90) * Math.PI / 180;
+                        const ax = (44 + 34 * Math.cos(arcRad)).toFixed(1);
+                        const ay = (44 + 34 * Math.sin(arcRad)).toFixed(1);
+                        const rotArcPath = rotDeg === 0 ? '' : `M 44 10 A 34 34 0 0 ${rotDeg > 0 ? 1 : 0} ${ax} ${ay}`;
+                        const rotTicks = [0, 45, 90, 135, 180, 225, 270, 315].map((d) => {
+                          const r = (d - 90) * Math.PI / 180;
+                          const isCard = d % 90 === 0;
+                          const r1 = isCard ? 31 : 32.5;
+                          const r2 = 37;
+                          const x1 = (44 + r1 * Math.cos(r)).toFixed(1);
+                          const y1 = (44 + r1 * Math.sin(r)).toFixed(1);
+                          const x2 = (44 + r2 * Math.cos(r)).toFixed(1);
+                          const y2 = (44 + r2 * Math.sin(r)).toFixed(1);
+                          return `<line class="rot-dial-tick ${isCard ? 'is-cardinal' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`;
+                        }).join('');
+                        const speedMaxBar = isScrollTab ? 100 : 400;
+                        const speedBarVal = Math.max(1, Math.min(speedMaxBar, Math.round(Number(prof.speedPct) || 100)));
                         const dzVal = Math.max(0, Math.min(200, Number(isLeftBall ? this.device.deadzone.left : this.device.deadzone.right) || 0));
                         const rawCurve = isLeftBall ? this.device.deadzone.accelCurveLeft : this.device.deadzone.accelCurveRight;
                         const accelPts = Array.isArray(rawCurve) && rawCurve.length === 3
@@ -3095,34 +3113,61 @@ export class StudioApp {
                         <div class="tb-stack">
                           <div class="tb-bento-2">
                             <div class="tb-tile numpad-anchor">
-                              <label class="tb-tile-label tb-tip tb-tip-label" data-tip="${L('ボールの移動感度（1%〜1000%、100%＝標準）。スクロールは 5〜15% 程度が目安です。クリックで電卓パッドが開きます。', 'Movement speed (1–1000%, 100% = raw). 5–15% is typical for scrolling. Click to open numpad.')}">${L('速度 (%)', 'Speed (%)')}</label>
+                              <label class="tb-tile-label tb-tip tb-tip-label" data-tip="${L('ボールの移動感度（1%〜1000%、100%＝標準）。バーで素早く調整でき、数値クリックで電卓パッドも開きます。', 'Movement speed (1–1000%, 100% = raw). Drag the slider or click the number to open the numpad.')}">${L('速度 (%)', 'Speed (%)')}</label>
                               <div class="tb-speed-box">
                                 <input type="text" inputmode="numeric" class="num-input tb-speed-input" data-rip-pct="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
                                        value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'speed' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : prof.speedPct}" />
                                 <span class="tb-unit-pill">%</span>
                               </div>
+                              <div class="tb-speed-slider-wrap">
+                                <input type="range" min="1" max="${speedMaxBar}" step="1" class="rip-range tb-speed-range"
+                                       data-rip-pct-range="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
+                                       value="${speedBarVal}" />
+                                <div class="tb-range-marks">
+                                  <span>1%</span>
+                                  <span>${isScrollTab ? '50%' : '100%'}</span>
+                                  <span>${speedMaxBar}%</span>
+                                </div>
+                              </div>
                               ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'speed') : ''}
                             </div>
 
-                            <div class="tb-tile">
+                            <div class="tb-tile numpad-anchor">
                               <div class="row-between" style="margin-bottom:6px;">
-                                <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。円形ダイヤルをドラッグまたはクリックして調整します。', 'Rotates sensor axes (-180° to 180°). Drag or click the circular dial to adjust.')}">${L('回転角度', 'Rotation')}</label>
-                                <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-reset="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" title="${L('0°に戻す', 'Reset to 0°')}">0°</button>
+                                <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。ダイヤルは45°刻みで吸着し、数値の直接入力や ±45° ボタンでも調整できます。', 'Rotates sensor axes (-180° to 180°). Dial magnetically snaps to 45° steps, or type directly / use ±45° buttons.')}">${L('回転角度', 'Rotation')}</label>
+                                <div class="rot-step-group">
+                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="-45" title="${L('-45°回転', 'Rotate -45°')}">-45°</button>
+                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-reset="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" title="${L('0°に戻す', 'Reset to 0°')}">0°</button>
+                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="45" title="${L('+45°回転', 'Rotate +45°')}">+45°</button>
+                                </div>
                               </div>
                               <div class="rot-dial-wrap">
-                                <svg class="rot-dial" viewBox="0 0 72 72" role="slider" aria-label="${L('回転角度', 'Rotation angle')}" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="${rotDeg}"
+                                <svg class="rot-dial" viewBox="0 0 88 88" role="slider" aria-label="${L('回転角度', 'Rotation angle')}" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="${rotDeg}"
                                      data-rip-rot-dial="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}">
-                                  <circle class="rot-dial-ring" cx="36" cy="36" r="28" />
-                                  <line class="rot-dial-tick" x1="36" y1="8" x2="36" y2="12" />
-                                  <line class="rot-dial-tick" x1="64" y1="36" x2="60" y2="36" />
-                                  <line class="rot-dial-tick" x1="36" y1="64" x2="36" y2="60" />
-                                  <line class="rot-dial-tick" x1="8" y1="36" x2="12" y2="36" />
-                                  <line class="rot-dial-hand" x1="36" y1="36" x2="${kx}" y2="${ky}" />
-                                  <circle class="rot-dial-center" cx="36" cy="36" r="2.8" />
-                                  <circle class="rot-dial-knob" cx="${kx}" cy="${ky}" r="4.8" />
+                                  <defs>
+                                    <radialGradient id="dial-bg-${p.id}-${side}" cx="38%" cy="32%" r="70%">
+                                      <stop offset="0%" stop-color="#ffffff" />
+                                      <stop offset="100%" stop-color="#eef1f6" />
+                                    </radialGradient>
+                                  </defs>
+                                  <circle class="rot-dial-outer" cx="44" cy="44" r="40" />
+                                  <circle class="rot-dial-ring" cx="44" cy="44" r="34" fill="url(#dial-bg-${p.id}-${side})" />
+                                  <path class="rot-dial-arc" d="${rotArcPath}" />
+                                  ${rotTicks}
+                                  <line class="rot-dial-hand" x1="44" y1="44" x2="${kx}" y2="${ky}" />
+                                  <circle class="rot-dial-center" cx="44" cy="44" r="3.4" />
+                                  <circle class="rot-dial-knob" cx="${kx}" cy="${ky}" r="5.2" />
                                 </svg>
-                                <span class="rot-dial-val" data-rot-val="${p.id}:${side}:${activeSubTab}">${rotDeg}°</span>
+                                <div class="rot-input-col">
+                                  <div class="rot-num-box">
+                                    <input type="text" inputmode="numeric" class="num-input rot-num-input" data-rip-rot="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}"
+                                           value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : rotDeg}" />
+                                    <span class="rot-deg-unit">°</span>
+                                  </div>
+                                  <span class="rot-snap-hint">${L('45°刻み吸着', '45° snap')}</span>
+                                </div>
                               </div>
+                              ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'rot') : ''}
                             </div>
                           </div>
 
@@ -4472,9 +4517,63 @@ export class StudioApp {
         }
       });
     });
+    qAll('[data-rip-pct-range]').forEach((el) => {
+      const id = Number(el.dataset.ripPctRange);
+      const side = el.dataset.ripSide;
+      const modeKey = el.dataset.ripModeKey;
+      el.addEventListener('input', (e) => {
+        const val = Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1)));
+        const numEl = this.root.querySelector(`[data-rip-pct="${id}"][data-rip-mode-key="${modeKey}"]`);
+        if (numEl) numEl.value = String(val);
+      });
+      el.addEventListener('change', (e) => {
+        const val = Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1)));
+        this.updateTrackballProfileField(id, side, modeKey, { speedPct: val });
+      });
+    });
+    qAll('[data-rip-rot]').forEach((el) => {
+      const id = Number(el.dataset.ripRot);
+      const side = el.dataset.ripSide || null;
+      const modeKey = el.dataset.ripModeKey || null;
+      el.addEventListener('click', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
+      el.addEventListener('focus', () => this.openRipNumpad(id, 'rot', el.value, side, modeKey));
+      el.addEventListener('input', (e) => {
+        const cleaned = sanitizeIntInput(e.target.value, true);
+        e.target.value = cleaned;
+        if (this.ui.ripNumpad && this.ui.ripNumpad.procId === id && this.ui.ripNumpad.field === 'rot') {
+          this.ui.ripNumpad.value = cleaned;
+          this.ui.ripNumpad.fresh = false;
+          this.syncRipNumpadDom();
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitRipNumpad(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.ui.ripNumpad = null;
+          this.render();
+        }
+      });
+    });
     qAll('[data-rip-rot-reset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.updateTrackballProfileField(Number(btn.dataset.ripRotReset), btn.dataset.ripSide, btn.dataset.ripModeKey, { rotationDegrees: 0 });
+      });
+    });
+    qAll('[data-rip-rot-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.dataset.ripRotStep);
+        const side = btn.dataset.ripSide;
+        const modeKey = btn.dataset.ripModeKey;
+        const step = Number(btn.dataset.step) || 0;
+        const prof = this.device.tbProf[side]?.[modeKey];
+        const cur = Math.round(Number(prof?.rotationDegrees) || 0);
+        let next = Math.round((cur + step) / 45) * 45;
+        if (next > 180) next -= 360;
+        if (next < -180) next += 360;
+        this.updateTrackballProfileField(id, side, modeKey, { rotationDegrees: next });
       });
     });
     qAll('[data-rip-rot-dial]').forEach((svg) => {
@@ -4483,7 +4582,8 @@ export class StudioApp {
       const modeKey = svg.dataset.ripModeKey;
       const hand = svg.querySelector('.rot-dial-hand');
       const knob = svg.querySelector('.rot-dial-knob');
-      const valEl = this.root.querySelector(`[data-rot-val="${id}:${side}:${modeKey}"]`);
+      const arc = svg.querySelector('.rot-dial-arc');
+      const inputEl = this.root.querySelector(`[data-rip-rot="${id}"][data-rip-mode-key="${modeKey}"]`);
       let curDeg = Number(svg.getAttribute('aria-valuenow')) || 0;
       let dragging = false;
       const calcDeg = (e) => {
@@ -4493,17 +4593,34 @@ export class StudioApp {
         let deg = Math.round(Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90);
         if (deg > 180) deg -= 360;
         if (deg < -180) deg += 360;
+        const nearest45 = Math.round(deg / 45) * 45;
+        if (Math.abs(deg - nearest45) <= 6) {
+          deg = nearest45;
+          if (deg > 180) deg = 180;
+          if (deg < -180) deg = -180;
+        }
         return deg;
       };
       const applyVisual = (deg) => {
         curDeg = deg;
         const rad = (deg - 90) * Math.PI / 180;
-        const kx = (36 + 22 * Math.cos(rad)).toFixed(1);
-        const ky = (36 + 22 * Math.sin(rad)).toFixed(1);
+        const kx = (44 + 28 * Math.cos(rad)).toFixed(1);
+        const ky = (44 + 28 * Math.sin(rad)).toFixed(1);
         if (hand) { hand.setAttribute('x2', kx); hand.setAttribute('y2', ky); }
         if (knob) { knob.setAttribute('cx', kx); knob.setAttribute('cy', ky); }
+        if (arc) {
+          if (deg === 0) {
+            arc.setAttribute('d', '');
+          } else {
+            const ad = deg === 180 ? 179.9 : (deg === -180 ? -179.9 : deg);
+            const ar = (ad - 90) * Math.PI / 180;
+            const ax = (44 + 34 * Math.cos(ar)).toFixed(1);
+            const ay = (44 + 34 * Math.sin(ar)).toFixed(1);
+            arc.setAttribute('d', `M 44 10 A 34 34 0 0 ${deg > 0 ? 1 : 0} ${ax} ${ay}`);
+          }
+        }
         svg.setAttribute('aria-valuenow', String(deg));
-        if (valEl) valEl.textContent = `${deg}°`;
+        if (inputEl) inputEl.value = String(deg);
       };
       svg.addEventListener('pointerdown', (e) => {
         e.preventDefault();

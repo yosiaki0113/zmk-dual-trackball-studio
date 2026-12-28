@@ -1842,19 +1842,36 @@ input[type="checkbox"] {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 
 .tb-speed-input {
-  font-size: 20px !important;
+  font-size: 18px !important;
   font-weight: 700;
   font-family: var(--font-mono);
   text-align: center;
-  padding: 10px 12px !important;
+  padding: 7px 10px !important;
   background: #ffffff !important;
   border-radius: 10px !important;
   border: 1px solid rgba(0, 0, 0, 0.1) !important;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.tb-speed-slider-wrap {
+  margin-top: 8px;
+}
+
+.tb-speed-range {
+  margin-top: 2px !important;
+}
+
+.tb-range-marks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  margin-top: 2px;
 }
 
 .tb-unit-pill {
@@ -2642,43 +2659,66 @@ input[type="checkbox"] {
   transform: translateX(-50%) translateY(0);
 }
 
-/* Circular rotation angle dial */
+/* Precision compass rotation angle dial */
+.rot-step-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .rot-dial-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .rot-dial {
-  width: 68px;
-  height: 68px;
+  width: 82px;
+  height: 82px;
   cursor: grab;
   touch-action: none;
   user-select: none;
   flex-shrink: 0;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.06));
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.08));
 }
 
 .rot-dial:active {
   cursor: grabbing;
 }
 
-.rot-dial-ring {
+.rot-dial-outer {
   fill: #ffffff;
-  stroke: rgba(0, 0, 0, 0.11);
-  stroke-width: 1.6;
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1.4;
+}
+
+.rot-dial-ring {
+  stroke: rgba(0, 0, 0, 0.07);
+  stroke-width: 1.2;
+}
+
+.rot-dial-arc {
+  fill: none;
+  stroke: rgba(0, 113, 227, 0.28);
+  stroke-width: 3.5;
+  stroke-linecap: round;
 }
 
 .rot-dial-tick {
-  stroke: rgba(0, 0, 0, 0.24);
-  stroke-width: 1.5;
+  stroke: rgba(0, 113, 227, 0.35);
+  stroke-width: 1.4;
   stroke-linecap: round;
+}
+
+.rot-dial-tick.is-cardinal {
+  stroke: rgba(29, 29, 31, 0.42);
+  stroke-width: 1.9;
 }
 
 .rot-dial-hand {
   stroke: var(--accent, #0071e3);
-  stroke-width: 2.4;
+  stroke-width: 2.5;
   stroke-linecap: round;
 }
 
@@ -2686,18 +2726,54 @@ input[type="checkbox"] {
   fill: var(--accent, #0071e3);
   stroke: #ffffff;
   stroke-width: 2.2;
+  filter: drop-shadow(0 1px 3px rgba(0, 113, 227, 0.45));
 }
 
 .rot-dial-center {
-  fill: var(--text-primary, #1d1d1f);
+  fill: #1d1d1f;
+  stroke: #ffffff;
+  stroke-width: 1.4;
 }
 
-.rot-dial-val {
-  font-family: var(--font-mono);
-  font-size: 17px;
+.rot-input-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.rot-num-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rot-num-input {
+  width: 62px !important;
+  font-size: 16px !important;
   font-weight: 700;
-  color: var(--text-primary);
-  min-width: 48px;
+  font-family: var(--font-mono);
+  text-align: center;
+  padding: 5px 6px !important;
+  background: #ffffff !important;
+  border-radius: 9px !important;
+  border: 1px solid rgba(0, 0, 0, 0.11) !important;
+}
+
+.rot-deg-unit {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.rot-snap-hint {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent, #0071e3);
+  background: rgba(0, 113, 227, 0.08);
+  padding: 1px 7px;
+  border-radius: 999px;
 }
 
 .rip-rot-zero {
