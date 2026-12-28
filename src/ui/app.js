@@ -3015,7 +3015,7 @@ export class StudioApp {
       const tbSaving = Boolean(rip.saving || this.device.deadzone.saving || this.device.tbProf.saving || this.device.gestures.saving);
       return `
         <div class="rip-panel">
-          <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+          <div class="row-between rip-panel-header-sticky">
             <div class="row-gap">
               <span class="pill" style="border-color:var(--emerald); color:var(--emerald);">
                 <span class="dot" style="background:var(--emerald)"></span>

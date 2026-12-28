@@ -1739,6 +1739,21 @@ input[type="checkbox"] {
   border-color: rgba(0, 113, 227, 0.28);
 }
 
+.rip-panel-header-sticky {
+  position: sticky;
+  top: var(--sticky-top-h, 0px);
+  z-index: 20;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  margin: -18px -20px 14px;
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
 .rip-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
