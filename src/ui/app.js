@@ -78,6 +78,16 @@ import {
 
 const APP_VERSION = 'v1.0.0';
 const STORAGE_KEY = 'zmk_dual_trackball_studio_v1';
+const GESTURE_MACRO_MASK = 0xFF000000;
+const GESTURE_MACRO_TAG = 0xFE000000;
+
+function isGestureMacroCode(u) {
+  return (((Number(u) >>> 0) & GESTURE_MACRO_MASK) >>> 0) === GESTURE_MACRO_TAG;
+}
+
+function encodeGestureMacroCode(slot) {
+  return ((GESTURE_MACRO_TAG | (Number(slot) & 0xFF)) >>> 0);
+}
 
 const I18N = {
   ja: {
@@ -758,6 +768,11 @@ export class StudioApp {
     if (scope === 'gesture') {
       const g = this.ui.editingGesture;
       const usage = g ? (this.device.gestures[g.side]?.[g.dir] || 0) : 0;
+      if (isGestureMacroCode(usage)) {
+        const slot = usage & 0xFF;
+        const m = (this.config.macros || []).find((x) => Number(x.rtSlot) === slot);
+        return { type: 'macro', slot, name: m?.name || `rt_macro_${slot}` };
+      }
       return { type: 'kp', key: usage ? hidUsageToKeycode(usage) : '' };
     }
     return this.getSelectedBinding();
@@ -789,6 +804,10 @@ export class StudioApp {
     if (scope === 'gesture') {
       const g = this.ui.editingGesture;
       if (!g) return;
+      if (newBinding?.type === 'macro' && newBinding.slot !== undefined && newBinding.slot !== null) {
+        this.updateTrackballGesture(g.side, g.dir, encodeGestureMacroCode(newBinding.slot));
+        return;
+      }
       const usage = newBinding?.key ? keycodeToHidUsage(newBinding.key) : 0;
       this.updateTrackballGesture(g.side, g.dir, usage);
       return;
@@ -2775,7 +2794,11 @@ export class StudioApp {
           ? this.ui.gestureCategory
           : this.ui.category;
     const categories = keyOnly
-      ? KEY_CATEGORIES.filter((c) => !['mouse', 'layer', 'system', 'special'].includes(c.id))
+      ? KEY_CATEGORIES.filter((c) => (
+        scope === 'gesture'
+          ? !['mouse', 'layer', 'system'].includes(c.id)
+          : !['mouse', 'layer', 'system', 'special'].includes(c.id)
+      ))
       : KEY_CATEGORIES;
 
     const layoutHint = activeCat === 'symbol'
@@ -2907,7 +2930,7 @@ export class StudioApp {
       ].join('');
     }
 
-    if (!keyOnly && cat === 'special') {
+    if ((!keyOnly || scope === 'gesture') && cat === 'special') {
       const configuredMacros = (this.config.macros || []).filter((m) => (m.steps || []).length > 0);
       const macroButtons = configuredMacros.map((m) => {
         const hasSlot = m.rtSlot !== undefined && m.rtSlot !== null;
@@ -2923,6 +2946,9 @@ export class StudioApp {
           : `${mainLabel} (${subLabel})`;
         return `<button type="button" class="keycode-btn ${isActive ? 'active' : ''}" data-pick-macro="${escapeHtml(m.name)}" data-pick-macro-slot="${hasSlot ? m.rtSlot : ''}" data-scope="${scope}" title="${escapeHtml(tip)}"><span class="kc-main">${escapeHtml(mainLabel)}</span><span class="kc-sub">${escapeHtml(subLabel)}</span></button>`;
       }).join('');
+      if (scope === 'gesture') {
+        return macroButtons || `<span class="muted" style="font-size:12px; padding:6px;">${L('マクロタブでステップを設定すると、ここにマクロが表示されます。', 'Configure steps in the Macros tab to assign them here.')}</span>`;
+      }
       return `
         <button type="button" class="keycode-btn ${binding.type === 'trans' ? 'active' : ''}" data-set-behavior="trans" data-scope="${scope}" title="${L('透過 (&amp;trans)：このキーには何も割り当てず、下のレイヤー（有効になっている下位レイヤー、最終的にはBASE）と同じ位置のキーの動作をそのまま使います。上のレイヤーで変えたいキーだけ設定し、残りを透過にしておくのが一般的です。', 'Transparent (&amp;trans): assigns nothing to this key and uses the key in the same position on the layer below (an active lower layer, ultimately BASE). Usually you set only the keys you want to change on an upper layer and leave the rest transparent.')}"><span class="kc-main">▽</span><span class="kc-sub">&amp;trans</span></button>
         <button type="button" class="keycode-btn ${binding.type === 'none' ? 'active' : ''}" data-set-behavior="none" data-scope="${scope}" title="${L('無効 (&amp;none)：押しても何も起きないキーにします。下のレイヤーの動作も使わないため、誤って押したくないキーを止めたいときに使います。', 'None (&amp;none): pressing this key does nothing, and the layer below is not used either. Use it to block a key you do not want to press by accident.')}"><span class="kc-main">✕</span><span class="kc-sub">&amp;none</span></button>
@@ -3346,9 +3372,11 @@ export class StudioApp {
                   const isGestureTab = activeSubTab === 'gesture';
                   const editG = this.ui.editingGesture;
                   const isEditingThisSide = editG && editG.side === side;
-                  const editGKey = isEditingThisSide
-                    ? (this.device.gestures[side]?.[editG.dir] ? hidUsageToKeycode(this.device.gestures[side][editG.dir]) : '')
-                    : '';
+                  const editGRaw = isEditingThisSide ? (this.device.gestures[side]?.[editG.dir] || 0) : 0;
+                  const editGBinding = isGestureMacroCode(editGRaw)
+                    ? { type: 'macro', slot: editGRaw & 0xFF, name: ((this.config.macros || []).find((m) => Number(m.rtSlot) === (editGRaw & 0xFF))?.name || `rt_macro_${editGRaw & 0xFF}`) }
+                    : { type: 'kp', key: editGRaw ? hidUsageToKeycode(editGRaw) : '' };
+                  const editGKey = editGBinding.type === 'kp' ? editGBinding.key : '';
 
                   return `
                     <div class="rip-card ${isLeftBall ? 'rip-card-left' : 'rip-card-right'}">
@@ -3668,8 +3696,16 @@ export class StudioApp {
                           <div class="gesture-grid">
                             ${GESTURE_DIRECTIONS.map((g) => {
                               const u = this.device.gestures[side]?.[g.id] || 0;
-                              const kc = u ? hidUsageToKeycode(u) : '';
-                              const dispHtml = kc ? renderModColoredLabel(kc, osLayout) : escapeHtml(L('未設定', 'None'));
+                              let dispHtml;
+                              if (isGestureMacroCode(u)) {
+                                const slot = u & 0xFF;
+                                const m = (this.config.macros || []).find((x) => Number(x.rtSlot) === slot);
+                                const mLabel = m && m.name !== `rt_macro_${slot}` ? m.name : `Macro ${slot}`;
+                                dispHtml = `<span style="color:var(--accent,#0071e3);">${escapeHtml(mLabel)}</span>`;
+                              } else {
+                                const kc = u ? hidUsageToKeycode(u) : '';
+                                dispHtml = kc ? renderModColoredLabel(kc, osLayout) : escapeHtml(L('未設定', 'None'));
+                              }
                               const isSel = isEditingThisSide && editG.dir === g.id;
                               const dirTips = [
                                 L('左方向へ転がしたときに実行するキーを設定します。', 'Key triggered by rolling left.'),
@@ -3709,7 +3745,7 @@ export class StudioApp {
                                   return `<button type="button" class="mod-chip mod-chip-${MOD_WRAP_INFO[w].cls} ${active ? 'active' : ''}" data-toggle-wrap="${w}" data-scope="gesture">${nameMap[w]}</button>`;
                                 }).join('')}
                               </div>
-                              ${this.renderKeycodePicker({ type: 'kp', key: editGKey }, 'gesture', osLayout, true)}
+                              ${this.renderKeycodePicker(editGBinding, 'gesture', osLayout, true)}
                             </div>
                           ` : ''}
                         </div>
