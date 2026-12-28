@@ -2610,11 +2610,9 @@ export class StudioApp {
     const modeOptions = [...LAYER_LED_MODES].sort((a, b) => b.value - a.value).map((m) => `
       <option value="${m.value}" ${ll.mode === m.value ? 'selected' : ''}>${escapeHtml(L(m.label, m.labelEn || m.label))}</option>
     `).join('');
-    const status = !isLive
-      ? `<span class="led-pop-status muted">${this.device.connected ? L('LEDライブ設定に未対応のファームウェアです', 'Firmware has no live LED settings') : L('未接続（接続後に実機へ反映）', 'Not connected (applies once connected)')}</span>`
-      : ll.saving || ll.dirty
-        ? `<span class="autosave-note saving">${L('保存中…', 'Saving…')}</span>`
-        : `<span class="autosave-note">${L('✓ 自動で保存されます', '✓ Saved automatically')}</span>`;
+    const statusNote = !isLive
+      ? `<div class="led-pop-status muted" style="margin-top:8px;">${this.device.connected ? L('LEDライブ設定に未対応のファームウェアです', 'Firmware has no live LED settings') : L('未接続（接続後に実機へ反映）', 'Not connected (applies once connected)')}</div>`
+      : '';
     return `
       <div class="led-pop" role="dialog" aria-label="${escapeHtml(L(`レイヤー ${idx} の LED カラー`, `Layer ${idx} LED color`))}">
         <div class="led-pop-card" style="--led:${curColorObj.hex}; --led-border:${curColorObj.border};">
@@ -2624,11 +2622,14 @@ export class StudioApp {
               <strong>${L(`L${idx} の LED カラー`, `L${idx} LED color`)}</strong>
               <span class="muted">${escapeHtml(L(curColorObj.name, curColorObj.nameEn || curColorObj.name))}</span>
             </div>
+            ${isLive ? `<button type="button" class="btn btn-sm led-pop-reset" data-action="led-reset">${L('初期値に戻す', 'Reset')}</button>` : ''}
           </div>
           <div class="led-swatch-row">${swatches}</div>
           <div class="led-pop-divider"></div>
-          <div class="led-pop-label">${L('点灯モード（全レイヤー共通）', 'Lighting mode (all layers)')}</div>
-          <select class="select-input led-pop-mode-select" data-led-mode-select>${modeOptions}</select>
+          <div class="led-pop-mode-row">
+            <span class="led-pop-label">${L('点灯モード（全レイヤー共通）', 'Lighting mode')}</span>
+            <select class="select-input led-pop-mode-select" data-led-mode-select>${modeOptions}</select>
+          </div>
           ${ll.mode === 1 ? `
             <label class="led-pop-blink">
               <span>${L('切替時の点滅時間', 'Blink time on switch')}</span>
@@ -2636,10 +2637,7 @@ export class StudioApp {
               <span class="muted">ms</span>
             </label>
           ` : ''}
-          <div class="led-pop-foot">
-            ${status}
-            ${isLive ? `<button type="button" class="btn btn-sm" data-action="led-reset">${L('初期値に戻す', 'Reset to defaults')}</button>` : ''}
-          </div>
+          ${statusNote}
         </div>
       </div>
     `;

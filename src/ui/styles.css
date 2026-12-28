@@ -3276,7 +3276,7 @@ input[type="checkbox"] {
 }
 
 .led-pop-card {
-  width: 300px;
+  width: 348px;
   padding: 14px;
   background: #ffffff;
   border: 1px solid var(--border-subtle);
@@ -3287,7 +3287,7 @@ input[type="checkbox"] {
 .led-pop-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -3300,12 +3300,22 @@ input[type="checkbox"] {
 
 .led-pop-title {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  align-items: baseline;
+  gap: 6px;
   font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .led-pop-title .muted {
+  font-size: 11.5px;
+}
+
+.led-pop-reset {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 3px 9px;
   font-size: 11px;
 }
 
@@ -3316,18 +3326,30 @@ input[type="checkbox"] {
 .led-pop-divider {
   height: 1px;
   background: var(--border-subtle);
-  margin: 14px 0 10px;
+  margin: 12px 0 10px;
+}
+
+.led-pop-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .led-pop-label {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
-  margin-bottom: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .led-pop-mode-select {
-  width: 100%;
+  width: auto;
+  flex: 1;
+  min-width: 130px;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .led-pop-modes {
