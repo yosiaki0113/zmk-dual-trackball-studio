@@ -75,6 +75,7 @@ import {
   generateRipWestYml
 } from '../trackball/ripSetupGenerator.js';
 
+const APP_VERSION = 'v1.0.0';
 const STORAGE_KEY = 'zmk_dual_trackball_studio_v1';
 
 const I18N = {
@@ -4358,7 +4359,7 @@ export class StudioApp {
           <div class="brand">
             <div class="brand-icon">40</div>
             <div>
-              <div class="brand-title">${this.t('appTitle')}</div>
+              <div class="brand-title">${this.t('appTitle')} <span class="brand-version">${APP_VERSION}</span></div>
               <div class="brand-sub">${this.t('appSub')}</div>
             </div>
           </div>
