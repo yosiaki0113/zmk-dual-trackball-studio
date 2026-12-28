@@ -3445,9 +3445,9 @@ export class StudioApp {
                         const ay0 = (104 - (accelPts[0] / 100) * 84).toFixed(1);
                         const ay1 = (104 - (accelPts[1] / 100) * 84).toFixed(1);
                         const ay2 = (104 - (accelPts[2] / 100) * 84).toFixed(1);
-                        const am0 = `${(1 + accelPts[0] * 0.04).toFixed(1)}x`;
-                        const am1 = `${(1 + accelPts[1] * 0.04).toFixed(1)}x`;
-                        const am2 = `${(1 + accelPts[2] * 0.04).toFixed(1)}x`;
+                        const am0 = `${(1 + accelPts[0] * 0.02).toFixed(1)}x`;
+                        const am1 = `${(1 + accelPts[1] * 0.02).toFixed(1)}x`;
+                        const am2 = `${(1 + accelPts[2] * 0.02).toFixed(1)}x`;
                         const accelAnyOn = accelPts[0] > 0 || accelPts[1] > 0 || accelPts[2] > 0;
                         const accelBadgeText = accelAnyOn
                           ? `${am0} · ${am1} · ${am2}`
@@ -3611,8 +3611,8 @@ export class StudioApp {
                                   <line class="accel-vguide" x1="296" y1="20" x2="296" y2="104" />
                                   <line class="accel-axis" x1="36" y1="16" x2="36" y2="104" />
                                   <line class="accel-axis" x1="36" y1="104" x2="304" y2="104" />
-                                  <text class="accel-tick-lbl" x="30" y="23" text-anchor="end">5x</text>
-                                  <text class="accel-tick-lbl" x="30" y="65" text-anchor="end">3x</text>
+                                  <text class="accel-tick-lbl" x="30" y="23" text-anchor="end">3x</text>
+                                  <text class="accel-tick-lbl" x="30" y="65" text-anchor="end">2x</text>
                                   <text class="accel-tick-lbl" x="30" y="107" text-anchor="end">1x</text>
                                   <text class="accel-axis-lbl" x="6" y="12">${L('加速', 'Accel')}</text>
                                   <text class="accel-pt-lbl" x="116" y="121" text-anchor="middle">${L('低速', 'Low')}</text>
@@ -5130,14 +5130,14 @@ export class StudioApp {
           }
           if (ptValLbls[i]) {
             ptValLbls[i].setAttribute('y', (Number(ys[i]) - 11).toFixed(1));
-            ptValLbls[i].textContent = `${(1 + curPts[i] * 0.04).toFixed(1)}x`;
+            ptValLbls[i].textContent = `${(1 + curPts[i] * 0.02).toFixed(1)}x`;
           }
         });
         svg.dataset.accelPts = curPts.join(',');
         if (valEl) {
           const anyOn = curPts[0] > 0 || curPts[1] > 0 || curPts[2] > 0;
           valEl.textContent = anyOn
-            ? curPts.map((v) => `${(1 + v * 0.04).toFixed(1)}x`).join(' · ')
+            ? curPts.map((v) => `${(1 + v * 0.02).toFixed(1)}x`).join(' · ')
             : L('無効 (1.0x)', 'Off (1.0x)');
         }
       };
