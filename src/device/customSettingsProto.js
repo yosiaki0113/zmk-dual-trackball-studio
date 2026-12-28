@@ -23,8 +23,8 @@ export const GESTURE_DIRECTIONS = [
   { id: 5, icon: '↺×2', ja: '左回転2回', en: 'Counter-CW ×2' },
   { id: 6, icon: '⇄', ja: '左右', en: 'Left→Right' },
   { id: 7, icon: '⇆', ja: '右左', en: 'Right→Left' },
-  { id: 8, icon: '⇒⇒', ja: '右2回', en: 'Right ×2' },
-  { id: 9, icon: '⇐⇐', ja: '左2回', en: 'Left ×2' }
+  { id: 8, icon: '⇒⇒', ja: '右2回以上', en: 'Right 2+' },
+  { id: 9, icon: '⇐⇐', ja: '左2回以上', en: 'Left 2+' }
 ];
 
 export function createDefaultTrackballModeProfile(isLeft) {
