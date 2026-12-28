@@ -2586,9 +2586,25 @@ export class StudioApp {
     }
 
     if (!keyOnly && cat === 'special') {
+      const configuredMacros = (this.config.macros || []).filter((m) => (m.steps || []).length > 0);
+      const macroButtons = configuredMacros.map((m) => {
+        const hasSlot = m.rtSlot !== undefined && m.rtSlot !== null;
+        const isActive = binding.type === 'macro' && (
+          (hasSlot && Number(binding.slot) === Number(m.rtSlot)) ||
+          binding.name === m.name
+        );
+        const mainLabel = hasSlot && m.name === `rt_macro_${m.rtSlot}` ? `Macro ${m.rtSlot}` : (m.name || `Macro ${m.rtSlot ?? ''}`);
+        const subLabel = hasSlot ? `&rt_macro ${m.rtSlot}` : `&${m.name}`;
+        const stepPreview = (m.steps || []).map((s) => s.key || '').filter(Boolean).slice(0, 6).join(' → ');
+        const tip = stepPreview
+          ? `${mainLabel} (${subLabel}): ${stepPreview}`
+          : `${mainLabel} (${subLabel})`;
+        return `<button type="button" class="keycode-btn ${isActive ? 'active' : ''}" data-pick-macro="${escapeHtml(m.name)}" data-pick-macro-slot="${hasSlot ? m.rtSlot : ''}" data-scope="${scope}" title="${escapeHtml(tip)}"><span class="kc-main">${escapeHtml(mainLabel)}</span><span class="kc-sub">${escapeHtml(subLabel)}</span></button>`;
+      }).join('');
       return `
         <button type="button" class="keycode-btn ${binding.type === 'trans' ? 'active' : ''}" data-set-behavior="trans" data-scope="${scope}" title="${L('透過 (&amp;trans)：このキーには何も割り当てず、下のレイヤー（有効になっている下位レイヤー、最終的にはBASE）と同じ位置のキーの動作をそのまま使います。上のレイヤーで変えたいキーだけ設定し、残りを透過にしておくのが一般的です。', 'Transparent (&amp;trans): assigns nothing to this key and uses the key in the same position on the layer below (an active lower layer, ultimately BASE). Usually you set only the keys you want to change on an upper layer and leave the rest transparent.')}"><span class="kc-main">▽</span><span class="kc-sub">&amp;trans</span></button>
         <button type="button" class="keycode-btn ${binding.type === 'none' ? 'active' : ''}" data-set-behavior="none" data-scope="${scope}" title="${L('無効 (&amp;none)：押しても何も起きないキーにします。下のレイヤーの動作も使わないため、誤って押したくないキーを止めたいときに使います。', 'None (&amp;none): pressing this key does nothing, and the layer below is not used either. Use it to block a key you do not want to press by accident.')}"><span class="kc-main">✕</span><span class="kc-sub">&amp;none</span></button>
+        ${macroButtons}
       `;
     }
 
@@ -4230,6 +4246,16 @@ export class StudioApp {
         const scope = btn.dataset.scope || 'key';
         const [type, layer] = btn.dataset.pickLayerAction.split(':');
         this.setBindingForScope(scope, { type, layer: Number(layer) });
+      });
+    });
+    qAll('[data-pick-macro]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope || 'key';
+        const name = btn.dataset.pickMacro;
+        const slotAttr = btn.dataset.pickMacroSlot;
+        const b = { type: 'macro', name };
+        if (slotAttr !== undefined && slotAttr !== '') b.slot = Number(slotAttr);
+        this.setBindingForScope(scope, b);
       });
     });
 
