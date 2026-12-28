@@ -367,12 +367,15 @@ export class StudioApp {
       },
       deadzone: {
         supported: false,
+        curveSupported: false,
         csSubsystemIndex: null,
         dzSubsystemIndex: null,
         left: 0,
         right: 0,
         accelLeft: 0,
         accelRight: 0,
+        accelCurveLeft: [0, 0, 0],
+        accelCurveRight: [0, 0, 0],
         dirty: false,
         saving: false
       },
@@ -1266,6 +1269,9 @@ export class StudioApp {
         this.device.deadzone.right = dzCfg.right;
         this.device.deadzone.accelLeft = dzCfg.accelLeft ?? 0;
         this.device.deadzone.accelRight = dzCfg.accelRight ?? 0;
+        this.device.deadzone.curveSupported = Boolean(dzCfg.curveSupported);
+        this.device.deadzone.accelCurveLeft = Array.isArray(dzCfg.accelCurveLeft) ? dzCfg.accelCurveLeft : [0, 0, 0];
+        this.device.deadzone.accelCurveRight = Array.isArray(dzCfg.accelCurveRight) ? dzCfg.accelCurveRight : [0, 0, 0];
         this.device.deadzone.dirty = dzCfg.dirty;
       }
 
@@ -1364,15 +1370,25 @@ export class StudioApp {
     this.render();
   }
 
-  async updateAccel(side, rawValue) {
+  async updateAccelCurve(side, rawPoints) {
     const dz = this.device.deadzone;
-    const val = Math.max(0, Math.min(100, Math.round(Number(rawValue) || 0)));
-    const key = side === 'left' ? 'accel_l' : 'accel_r';
-    if (side === 'left') dz.accelLeft = val;
-    else dz.accelRight = val;
+    const pts = [0, 1, 2].map((i) => Math.max(0, Math.min(100, Math.round(Number(rawPoints?.[i]) || 0))));
+    const packed = (pts[0] & 0x7F) | ((pts[1] & 0x7F) << 7) | ((pts[2] & 0x7F) << 14);
+    const curveKey = side === 'left' ? 'acurve_l' : 'acurve_r';
+    const legacyKey = side === 'left' ? 'accel_l' : 'accel_r';
+    if (side === 'left') {
+      dz.accelCurveLeft = pts;
+      dz.accelLeft = pts[2];
+    } else {
+      dz.accelCurveRight = pts;
+      dz.accelRight = pts[2];
+    }
     if (this.device.connected && dz.supported && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
       try {
-        await this.device.client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, key, val, CS_WRITE_MODE.MEMORY);
+        if (dz.curveSupported) {
+          await this.device.client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, curveKey, packed, CS_WRITE_MODE.MEMORY);
+        }
+        await this.device.client.writeDeadzoneSetting(dz.csSubsystemIndex, dz.dzSubsystemIndex, legacyKey, pts[2], CS_WRITE_MODE.MEMORY);
         dz.dirty = true;
         this.scheduleDeadzoneAutoSave();
       } catch (err) {
@@ -1380,6 +1396,11 @@ export class StudioApp {
       }
     }
     this.render();
+  }
+
+  async updateAccel(side, rawValue) {
+    const val = Math.max(0, Math.min(100, Math.round(Number(rawValue) || 0)));
+    await this.updateAccelCurve(side, [Math.round(val * 7 / 40), Math.round(val * 21 / 40), val]);
   }
 
   scheduleDeadzoneAutoSave(delayMs = 800) {
@@ -3059,9 +3080,17 @@ export class StudioApp {
                         const kx = (36 + 22 * Math.cos(rotRad)).toFixed(1);
                         const ky = (36 + 22 * Math.sin(rotRad)).toFixed(1);
                         const dzVal = Math.max(0, Math.min(200, Number(isLeftBall ? this.device.deadzone.left : this.device.deadzone.right) || 0));
-                        const accelVal = Math.max(0, Math.min(100, Number(isLeftBall ? (this.device.deadzone.accelLeft ?? 0) : (this.device.deadzone.accelRight ?? 0)) || 0));
-                        const accelY = (82 - (accelVal / 100) * 68).toFixed(1);
-                        const accelMaxMult = (1 + accelVal * 0.04).toFixed(1);
+                        const rawCurve = isLeftBall ? this.device.deadzone.accelCurveLeft : this.device.deadzone.accelCurveRight;
+                        const accelPts = Array.isArray(rawCurve) && rawCurve.length === 3
+                          ? rawCurve.map((v) => Math.max(0, Math.min(100, Number(v) || 0)))
+                          : [0, 0, 0];
+                        const ay0 = (82 - (accelPts[0] / 100) * 68).toFixed(1);
+                        const ay1 = (82 - (accelPts[1] / 100) * 68).toFixed(1);
+                        const ay2 = (82 - (accelPts[2] / 100) * 68).toFixed(1);
+                        const accelAnyOn = accelPts[0] > 0 || accelPts[1] > 0 || accelPts[2] > 0;
+                        const accelBadgeText = accelAnyOn
+                          ? accelPts.map((v) => `${(1 + v * 0.04).toFixed(1)}x`).join(' · ')
+                          : L('無効 (1.0x)', 'Off (1.0x)');
                         return `
                         <div class="tb-stack">
                           <div class="tb-bento-2">
@@ -3159,14 +3188,14 @@ export class StudioApp {
 
                               <div class="tb-subblock tb-subblock-sep">
                                 <div class="row-between" style="margin-bottom:6px;">
-                                  <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('横軸＝カーソル移動量、縦軸＝加速倍率。グラフ上を上下にドラッグしてカーブを調整します（0=無効、目安: 20〜60）。', 'X = cursor movement, Y = acceleration multiplier. Drag vertically on the graph to shape the curve (0 = off, typical: 20–60).')}">${L('加速度カーブ', 'Acceleration curve')}</label>
+                                  <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('横軸＝カーソル移動量、縦軸＝加速倍率。低速・中速・高速の3点を上下にドラッグしてカーブを自在に調整します。', 'X = cursor movement, Y = acceleration multiplier. Drag the 3 control points (Low / Mid / High) vertically to shape the curve.')}">${L('加速度カーブ (3点調整)', 'Acceleration curve (3-point)')}</label>
                                   <div class="row-gap" style="gap:6px;">
-                                    <span class="rip-range-val" data-rip-accel-val="${side}">${accelVal > 0 ? `${accelVal} (${L('最大', 'max')} ${accelMaxMult}x)` : L('0 (無効 / 1.0x)', '0 (off / 1.0x)')}</span>
+                                    <span class="rip-range-val" data-rip-accel-val="${side}">${accelBadgeText}</span>
                                     <button type="button" class="btn btn-sm rip-rot-zero" data-rip-accel-reset="${side}" ${this.device.deadzone.supported ? '' : 'disabled'}>0</button>
                                   </div>
                                 </div>
-                                <svg class="accel-graph ${this.device.deadzone.supported ? '' : 'is-disabled'}" viewBox="0 0 240 104" role="slider" aria-label="${L('加速度カーブ', 'Acceleration curve')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${accelVal}"
-                                     data-rip-accel-graph="${side}" data-disabled="${this.device.deadzone.supported ? '0' : '1'}">
+                                <svg class="accel-graph ${this.device.deadzone.supported ? '' : 'is-disabled'}" viewBox="0 0 240 106" role="group" aria-label="${L('加速度カーブ', 'Acceleration curve')}"
+                                     data-rip-accel-graph="${side}" data-accel-pts="${accelPts.join(',')}" data-disabled="${this.device.deadzone.supported ? '0' : '1'}">
                                   <defs>
                                     <linearGradient id="accel-grad-${side}" x1="0" y1="0" x2="0" y2="1">
                                       <stop offset="0%" stop-color="#0071e3" stop-opacity="0.28" />
@@ -3177,16 +3206,23 @@ export class StudioApp {
                                   <line class="accel-grid" x1="32" y1="31" x2="222" y2="31" />
                                   <line class="accel-grid" x1="32" y1="48" x2="222" y2="48" />
                                   <line class="accel-grid" x1="32" y1="65" x2="222" y2="65" />
+                                  <line class="accel-vguide" x1="92" y1="14" x2="92" y2="82" />
+                                  <line class="accel-vguide" x1="157" y1="14" x2="157" y2="82" />
+                                  <line class="accel-vguide" x1="222" y1="14" x2="222" y2="82" />
                                   <line class="accel-axis" x1="32" y1="12" x2="32" y2="82" />
                                   <line class="accel-axis" x1="32" y1="82" x2="226" y2="82" />
                                   <text class="accel-tick-lbl" x="28" y="17" text-anchor="end">5x</text>
                                   <text class="accel-tick-lbl" x="28" y="51" text-anchor="end">3x</text>
                                   <text class="accel-tick-lbl" x="28" y="85" text-anchor="end">1x</text>
                                   <text class="accel-axis-lbl" x="4" y="10">${L('加速', 'Accel')}</text>
-                                  <text class="accel-axis-lbl" x="128" y="99" text-anchor="middle">${L('カーソル移動量 →', 'Cursor speed →')}</text>
-                                  <path class="accel-area" fill="url(#accel-grad-${side})" d="M 32 82 L 46 82 L 222 ${accelY} L 222 82 Z" />
-                                  <polyline class="accel-line" points="32,82 46,82 222,${accelY}" />
-                                  <circle class="accel-handle" cx="222" cy="${accelY}" r="5.5" />
+                                  <text class="accel-pt-lbl" x="92" y="95" text-anchor="middle">${L('低速', 'Low')}</text>
+                                  <text class="accel-pt-lbl" x="157" y="95" text-anchor="middle">${L('中速', 'Mid')}</text>
+                                  <text class="accel-pt-lbl" x="222" y="95" text-anchor="middle">${L('高速', 'High')}</text>
+                                  <path class="accel-area" fill="url(#accel-grad-${side})" d="M 32 82 L 44 82 L 92 ${ay0} L 157 ${ay1} L 222 ${ay2} L 222 82 Z" />
+                                  <polyline class="accel-line" points="32,82 44,82 92,${ay0} 157,${ay1} 222,${ay2}" />
+                                  <circle class="accel-handle" data-accel-pt="0" cx="92" cy="${ay0}" r="5.5" />
+                                  <circle class="accel-handle" data-accel-pt="1" cx="157" cy="${ay1}" r="5.5" />
+                                  <circle class="accel-handle" data-accel-pt="2" cx="222" cy="${ay2}" r="5.5" />
                                 </svg>
                               </div>
                             </div>
@@ -4536,7 +4572,7 @@ export class StudioApp {
     });
     qAll('[data-rip-accel-reset]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.updateAccel(btn.dataset.ripAccelReset, 0);
+        this.updateAccelCurve(btn.dataset.ripAccelReset, [0, 0, 0]);
       });
     });
     qAll('[data-rip-accel-graph]').forEach((svg) => {
@@ -4544,43 +4580,62 @@ export class StudioApp {
       const side = svg.dataset.ripAccelGraph;
       const area = svg.querySelector('.accel-area');
       const line = svg.querySelector('.accel-line');
-      const handle = svg.querySelector('.accel-handle');
+      const handles = [0, 1, 2].map((i) => svg.querySelector(`[data-accel-pt="${i}"]`));
+      const ptXs = [92, 157, 222];
       const valEl = this.root.querySelector(`[data-rip-accel-val="${side}"]`);
-      let curVal = Number(svg.getAttribute('aria-valuenow')) || 0;
-      let dragging = false;
-      const calcVal = (e) => {
+      const curPts = (svg.dataset.accelPts || '0,0,0').split(',').map((v) => Math.max(0, Math.min(100, Number(v) || 0)));
+      while (curPts.length < 3) curPts.push(0);
+      let activeIdx = -1;
+      const getSvgCoords = (e) => {
         const rect = svg.getBoundingClientRect();
-        const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 104;
-        return Math.max(0, Math.min(100, Math.round(((82 - svgY) / 68) * 100)));
+        return {
+          x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * 240,
+          y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * 106
+        };
       };
-      const applyVisual = (v) => {
-        curVal = v;
-        const ay = (82 - (v / 100) * 68).toFixed(1);
-        if (area) area.setAttribute('d', `M 32 82 L 46 82 L 222 ${ay} L 222 82 Z`);
-        if (line) line.setAttribute('points', `32,82 46,82 222,${ay}`);
-        if (handle) handle.setAttribute('cy', ay);
-        svg.setAttribute('aria-valuenow', String(v));
+      const calcVal = (svgY) => Math.max(0, Math.min(100, Math.round(((82 - svgY) / 68) * 100)));
+      const applyVisual = () => {
+        const ys = curPts.map((v) => (82 - (v / 100) * 68).toFixed(1));
+        if (area) area.setAttribute('d', `M 32 82 L 44 82 L 92 ${ys[0]} L 157 ${ys[1]} L 222 ${ys[2]} L 222 82 Z`);
+        if (line) line.setAttribute('points', `32,82 44,82 92,${ys[0]} 157,${ys[1]} 222,${ys[2]}`);
+        handles.forEach((h, i) => {
+          if (!h) return;
+          h.setAttribute('cy', ys[i]);
+          h.classList.toggle('is-active', i === activeIdx);
+        });
+        svg.dataset.accelPts = curPts.join(',');
         if (valEl) {
-          valEl.textContent = v > 0
-            ? `${v} (${L('最大', 'max')} ${(1 + v * 0.04).toFixed(1)}x)`
-            : L('0 (無効 / 1.0x)', '0 (off / 1.0x)');
+          const anyOn = curPts[0] > 0 || curPts[1] > 0 || curPts[2] > 0;
+          valEl.textContent = anyOn
+            ? curPts.map((v) => `${(1 + v * 0.04).toFixed(1)}x`).join(' · ')
+            : L('無効 (1.0x)', 'Off (1.0x)');
         }
       };
       svg.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        dragging = true;
+        const pt = getSvgCoords(e);
+        let best = 0;
+        let bestDist = Infinity;
+        ptXs.forEach((hx, i) => {
+          const d = Math.abs(pt.x - hx);
+          if (d < bestDist) { bestDist = d; best = i; }
+        });
+        activeIdx = best;
         try { svg.setPointerCapture(e.pointerId); } catch (_) {}
-        applyVisual(calcVal(e));
+        curPts[activeIdx] = calcVal(pt.y);
+        applyVisual();
       });
       svg.addEventListener('pointermove', (e) => {
-        if (!dragging) return;
-        applyVisual(calcVal(e));
+        if (activeIdx < 0) return;
+        curPts[activeIdx] = calcVal(getSvgCoords(e).y);
+        applyVisual();
       });
       const finish = (e) => {
-        if (!dragging) return;
-        dragging = false;
+        if (activeIdx < 0) return;
+        activeIdx = -1;
+        applyVisual();
         try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
-        this.updateAccel(side, curVal);
+        this.updateAccelCurve(side, curPts);
       };
       svg.addEventListener('pointerup', finish);
       svg.addEventListener('pointercancel', finish);

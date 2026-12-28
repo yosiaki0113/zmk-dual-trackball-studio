@@ -1119,26 +1119,53 @@ export class ZmkStudioClient {
         return null;
       }
     };
-    const [leftS, rightS, accelLS, accelRS] = await Promise.all([
+    const [leftS, rightS, accelLS, accelRS, acurveLS, acurveRS] = await Promise.all([
       getOne('dz_l'),
       getOne('dz_r'),
       getOne('accel_l'),
-      getOne('accel_r')
+      getOne('accel_r'),
+      getOne('acurve_l'),
+      getOne('acurve_r')
     ]);
+    const unpackCurve = (packed, legacyAccel) => {
+      const p = Number(packed ?? 0) | 0;
+      if (p > 0) {
+        return [
+          Math.max(0, Math.min(100, p & 0x7F)),
+          Math.max(0, Math.min(100, (p >> 7) & 0x7F)),
+          Math.max(0, Math.min(100, (p >> 14) & 0x7F))
+        ];
+      }
+      const a = Math.max(0, Math.min(100, Number(legacyAccel ?? 0)));
+      if (a > 0) {
+        return [Math.round(a * 7 / 40), Math.round(a * 21 / 40), a];
+      }
+      return [0, 0, 0];
+    };
+    const accelLeft = Math.max(0, Math.min(100, Number(accelLS?.value?.int32Value ?? 0)));
+    const accelRight = Math.max(0, Math.min(100, Number(accelRS?.value?.int32Value ?? 0)));
     return {
       left: Math.max(0, Math.min(200, Number(leftS?.value?.int32Value ?? 0))),
       right: Math.max(0, Math.min(200, Number(rightS?.value?.int32Value ?? 0))),
-      accelLeft: Math.max(0, Math.min(100, Number(accelLS?.value?.int32Value ?? 0))),
-      accelRight: Math.max(0, Math.min(100, Number(accelRS?.value?.int32Value ?? 0))),
-      dirty: Boolean(leftS?.hasUnsavedValue || rightS?.hasUnsavedValue || accelLS?.hasUnsavedValue || accelRS?.hasUnsavedValue)
+      accelLeft,
+      accelRight,
+      curveSupported: Boolean(acurveLS || acurveRS),
+      accelCurveLeft: unpackCurve(acurveLS?.value?.int32Value, accelLeft),
+      accelCurveRight: unpackCurve(acurveRS?.value?.int32Value, accelRight),
+      dirty: Boolean(
+        leftS?.hasUnsavedValue || rightS?.hasUnsavedValue ||
+        accelLS?.hasUnsavedValue || accelRS?.hasUnsavedValue ||
+        acurveLS?.hasUnsavedValue || acurveRS?.hasUnsavedValue
+      )
     };
   }
 
   async writeDeadzoneSetting(csSubsystemIndex, dzSubsystemIndex, key, value, mode = CS_WRITE_MODE.MEMORY) {
+    const maxVal = key.startsWith('acurve_') ? 0x1FFFFF : 200;
     return await this.callCustomSettings(csSubsystemIndex, {
       writeSetting: {
         setting: { customSubsystemIndex: dzSubsystemIndex, key },
-        value: { int32Value: Math.max(0, Math.min(200, Math.round(Number(value) || 0))) },
+        value: { int32Value: Math.max(0, Math.min(maxVal, Math.round(Number(value) || 0))) },
         mode
       }
     }, 6000);

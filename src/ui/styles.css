@@ -2768,6 +2768,12 @@ input[type="checkbox"] {
   stroke-dasharray: 2 3;
 }
 
+.accel-vguide {
+  stroke: rgba(0, 113, 227, 0.14);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
 .accel-axis {
   stroke: rgba(0, 0, 0, 0.2);
   stroke-width: 1.2;
@@ -2777,6 +2783,13 @@ input[type="checkbox"] {
 .accel-axis-lbl {
   fill: var(--text-secondary, #6e6e73);
   font-size: 9px;
+  font-family: var(--font-sans);
+}
+
+.accel-pt-lbl {
+  fill: var(--accent, #0071e3);
+  font-size: 8.5px;
+  font-weight: 700;
   font-family: var(--font-sans);
 }
 
@@ -2796,7 +2809,14 @@ input[type="checkbox"] {
   fill: var(--accent, #0071e3);
   stroke: #ffffff;
   stroke-width: 2.2;
+  cursor: ns-resize;
   filter: drop-shadow(0 1px 3px rgba(0, 113, 227, 0.4));
+  transition: r 0.12s ease;
+}
+
+.accel-handle.is-active {
+  fill: #005bb5;
+  r: 7;
 }
 
 /* ---------- Combos / Macros tabs: slot list + editor ---------- */
