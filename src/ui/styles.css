@@ -2823,12 +2823,12 @@ input[type="checkbox"] {
 .accel-graph {
   width: 100%;
   height: auto;
-  max-height: 118px;
+  max-height: 156px;
   display: block;
   background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.07);
   border-radius: 10px;
-  cursor: ns-resize;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
 }
@@ -2858,41 +2858,68 @@ input[type="checkbox"] {
 .accel-tick-lbl,
 .accel-axis-lbl {
   fill: var(--text-secondary, #6e6e73);
-  font-size: 9px;
+  font-size: 10px;
   font-family: var(--font-sans);
 }
 
 .accel-pt-lbl {
   fill: var(--accent, #0071e3);
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
   font-family: var(--font-sans);
 }
 
+.accel-pt-val {
+  fill: var(--text-primary, #1d1d1f);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  pointer-events: none;
+}
+
 .accel-area {
-  transition: d 0.05s linear;
+  pointer-events: none;
 }
 
 .accel-line {
   fill: none;
   stroke: var(--accent, #0071e3);
-  stroke-width: 2.4;
+  stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.accel-handle-halo {
+  fill: rgba(0, 113, 227, 0.14);
+  pointer-events: none;
+  transition: fill 0.12s ease;
+}
+
+.accel-handle-halo.is-active {
+  fill: rgba(0, 113, 227, 0.28);
 }
 
 .accel-handle {
   fill: var(--accent, #0071e3);
   stroke: #ffffff;
-  stroke-width: 2.2;
+  stroke-width: 2.4;
   cursor: ns-resize;
-  filter: drop-shadow(0 1px 3px rgba(0, 113, 227, 0.4));
-  transition: r 0.12s ease;
+  filter: drop-shadow(0 1px 3px rgba(0, 113, 227, 0.45));
+  pointer-events: none;
 }
 
 .accel-handle.is-active {
   fill: #005bb5;
-  r: 7;
+}
+
+.accel-hit {
+  fill: transparent;
+  cursor: grab;
+}
+
+.accel-hit:active {
+  cursor: grabbing;
 }
 
 /* ---------- Combos / Macros tabs: slot list + editor ---------- */

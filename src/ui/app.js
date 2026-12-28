@@ -3102,12 +3102,15 @@ export class StudioApp {
                         const accelPts = Array.isArray(rawCurve) && rawCurve.length === 3
                           ? rawCurve.map((v) => Math.max(0, Math.min(100, Number(v) || 0)))
                           : [0, 0, 0];
-                        const ay0 = (82 - (accelPts[0] / 100) * 68).toFixed(1);
-                        const ay1 = (82 - (accelPts[1] / 100) * 68).toFixed(1);
-                        const ay2 = (82 - (accelPts[2] / 100) * 68).toFixed(1);
+                        const ay0 = (104 - (accelPts[0] / 100) * 84).toFixed(1);
+                        const ay1 = (104 - (accelPts[1] / 100) * 84).toFixed(1);
+                        const ay2 = (104 - (accelPts[2] / 100) * 84).toFixed(1);
+                        const am0 = `${(1 + accelPts[0] * 0.04).toFixed(1)}x`;
+                        const am1 = `${(1 + accelPts[1] * 0.04).toFixed(1)}x`;
+                        const am2 = `${(1 + accelPts[2] * 0.04).toFixed(1)}x`;
                         const accelAnyOn = accelPts[0] > 0 || accelPts[1] > 0 || accelPts[2] > 0;
                         const accelBadgeText = accelAnyOn
-                          ? accelPts.map((v) => `${(1 + v * 0.04).toFixed(1)}x`).join(' · ')
+                          ? `${am0} · ${am1} · ${am2}`
                           : L('無効 (1.0x)', 'Off (1.0x)');
                         return `
                         <div class="tb-stack">
@@ -3251,7 +3254,7 @@ export class StudioApp {
                                     <button type="button" class="btn btn-sm rip-rot-zero" data-rip-accel-reset="${side}" ${this.device.deadzone.supported ? '' : 'disabled'}>0</button>
                                   </div>
                                 </div>
-                                <svg class="accel-graph ${this.device.deadzone.supported ? '' : 'is-disabled'}" viewBox="0 0 240 106" role="group" aria-label="${L('加速度カーブ', 'Acceleration curve')}"
+                                <svg class="accel-graph ${this.device.deadzone.supported ? '' : 'is-disabled'}" viewBox="0 0 320 132" role="group" aria-label="${L('加速度カーブ', 'Acceleration curve')}"
                                      data-rip-accel-graph="${side}" data-accel-pts="${accelPts.join(',')}" data-disabled="${this.device.deadzone.supported ? '0' : '1'}">
                                   <defs>
                                     <linearGradient id="accel-grad-${side}" x1="0" y1="0" x2="0" y2="1">
@@ -3259,27 +3262,36 @@ export class StudioApp {
                                       <stop offset="100%" stop-color="#0071e3" stop-opacity="0.02" />
                                     </linearGradient>
                                   </defs>
-                                  <line class="accel-grid" x1="32" y1="14" x2="222" y2="14" />
-                                  <line class="accel-grid" x1="32" y1="31" x2="222" y2="31" />
-                                  <line class="accel-grid" x1="32" y1="48" x2="222" y2="48" />
-                                  <line class="accel-grid" x1="32" y1="65" x2="222" y2="65" />
-                                  <line class="accel-vguide" x1="92" y1="14" x2="92" y2="82" />
-                                  <line class="accel-vguide" x1="157" y1="14" x2="157" y2="82" />
-                                  <line class="accel-vguide" x1="222" y1="14" x2="222" y2="82" />
-                                  <line class="accel-axis" x1="32" y1="12" x2="32" y2="82" />
-                                  <line class="accel-axis" x1="32" y1="82" x2="226" y2="82" />
-                                  <text class="accel-tick-lbl" x="28" y="17" text-anchor="end">5x</text>
-                                  <text class="accel-tick-lbl" x="28" y="51" text-anchor="end">3x</text>
-                                  <text class="accel-tick-lbl" x="28" y="85" text-anchor="end">1x</text>
-                                  <text class="accel-axis-lbl" x="4" y="10">${L('加速', 'Accel')}</text>
-                                  <text class="accel-pt-lbl" x="92" y="95" text-anchor="middle">${L('低速', 'Low')}</text>
-                                  <text class="accel-pt-lbl" x="157" y="95" text-anchor="middle">${L('中速', 'Mid')}</text>
-                                  <text class="accel-pt-lbl" x="222" y="95" text-anchor="middle">${L('高速', 'High')}</text>
-                                  <path class="accel-area" fill="url(#accel-grad-${side})" d="M 32 82 L 44 82 L 92 ${ay0} L 157 ${ay1} L 222 ${ay2} L 222 82 Z" />
-                                  <polyline class="accel-line" points="32,82 44,82 92,${ay0} 157,${ay1} 222,${ay2}" />
-                                  <circle class="accel-handle" data-accel-pt="0" cx="92" cy="${ay0}" r="5.5" />
-                                  <circle class="accel-handle" data-accel-pt="1" cx="157" cy="${ay1}" r="5.5" />
-                                  <circle class="accel-handle" data-accel-pt="2" cx="222" cy="${ay2}" r="5.5" />
+                                  <line class="accel-grid" x1="36" y1="20" x2="296" y2="20" />
+                                  <line class="accel-grid" x1="36" y1="41" x2="296" y2="41" />
+                                  <line class="accel-grid" x1="36" y1="62" x2="296" y2="62" />
+                                  <line class="accel-grid" x1="36" y1="83" x2="296" y2="83" />
+                                  <line class="accel-vguide" x1="116" y1="20" x2="116" y2="104" />
+                                  <line class="accel-vguide" x1="206" y1="20" x2="206" y2="104" />
+                                  <line class="accel-vguide" x1="296" y1="20" x2="296" y2="104" />
+                                  <line class="accel-axis" x1="36" y1="16" x2="36" y2="104" />
+                                  <line class="accel-axis" x1="36" y1="104" x2="304" y2="104" />
+                                  <text class="accel-tick-lbl" x="30" y="23" text-anchor="end">5x</text>
+                                  <text class="accel-tick-lbl" x="30" y="65" text-anchor="end">3x</text>
+                                  <text class="accel-tick-lbl" x="30" y="107" text-anchor="end">1x</text>
+                                  <text class="accel-axis-lbl" x="6" y="12">${L('加速', 'Accel')}</text>
+                                  <text class="accel-pt-lbl" x="116" y="121" text-anchor="middle">${L('低速', 'Low')}</text>
+                                  <text class="accel-pt-lbl" x="206" y="121" text-anchor="middle">${L('中速', 'Mid')}</text>
+                                  <text class="accel-pt-lbl" x="296" y="121" text-anchor="middle">${L('高速', 'High')}</text>
+                                  <path class="accel-area" fill="url(#accel-grad-${side})" d="M 36 104 L 54 104 L 116 ${ay0} L 206 ${ay1} L 296 ${ay2} L 296 104 Z" />
+                                  <polyline class="accel-line" points="36,104 54,104 116,${ay0} 206,${ay1} 296,${ay2}" />
+                                  <text class="accel-pt-val" data-accel-val-lbl="0" x="116" y="${(Number(ay0) - 11).toFixed(1)}" text-anchor="middle">${am0}</text>
+                                  <text class="accel-pt-val" data-accel-val-lbl="1" x="206" y="${(Number(ay1) - 11).toFixed(1)}" text-anchor="middle">${am1}</text>
+                                  <text class="accel-pt-val" data-accel-val-lbl="2" x="296" y="${(Number(ay2) - 11).toFixed(1)}" text-anchor="middle">${am2}</text>
+                                  <circle class="accel-handle-halo" data-accel-halo="0" cx="116" cy="${ay0}" r="11" />
+                                  <circle class="accel-handle-halo" data-accel-halo="1" cx="206" cy="${ay1}" r="11" />
+                                  <circle class="accel-handle-halo" data-accel-halo="2" cx="296" cy="${ay2}" r="11" />
+                                  <circle class="accel-handle" data-accel-pt="0" cx="116" cy="${ay0}" r="6.5" />
+                                  <circle class="accel-handle" data-accel-pt="1" cx="206" cy="${ay1}" r="6.5" />
+                                  <circle class="accel-handle" data-accel-pt="2" cx="296" cy="${ay2}" r="6.5" />
+                                  <circle class="accel-hit" data-accel-hit="0" cx="116" cy="${ay0}" r="18" />
+                                  <circle class="accel-hit" data-accel-hit="1" cx="206" cy="${ay1}" r="18" />
+                                  <circle class="accel-hit" data-accel-hit="2" cx="296" cy="${ay2}" r="18" />
                                 </svg>
                               </div>
                             </div>
@@ -4724,27 +4736,50 @@ export class StudioApp {
       const area = svg.querySelector('.accel-area');
       const line = svg.querySelector('.accel-line');
       const handles = [0, 1, 2].map((i) => svg.querySelector(`[data-accel-pt="${i}"]`));
-      const ptXs = [92, 157, 222];
+      const halos = [0, 1, 2].map((i) => svg.querySelector(`[data-accel-halo="${i}"]`));
+      const hits = [0, 1, 2].map((i) => svg.querySelector(`[data-accel-hit="${i}"]`));
+      const ptValLbls = [0, 1, 2].map((i) => svg.querySelector(`[data-accel-val-lbl="${i}"]`));
+      const ptXs = [116, 206, 296];
       const valEl = this.root.querySelector(`[data-rip-accel-val="${side}"]`);
       const curPts = (svg.dataset.accelPts || '0,0,0').split(',').map((v) => Math.max(0, Math.min(100, Number(v) || 0)));
       while (curPts.length < 3) curPts.push(0);
       let activeIdx = -1;
       const getSvgCoords = (e) => {
+        const ctm = svg.getScreenCTM && svg.getScreenCTM();
+        if (ctm) {
+          const pt = svg.createSVGPoint();
+          pt.x = e.clientX;
+          pt.y = e.clientY;
+          const loc = pt.matrixTransform(ctm.inverse());
+          return { x: loc.x, y: loc.y };
+        }
         const rect = svg.getBoundingClientRect();
         return {
-          x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * 240,
-          y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * 106
+          x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * 320,
+          y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * 132
         };
       };
-      const calcVal = (svgY) => Math.max(0, Math.min(100, Math.round(((82 - svgY) / 68) * 100)));
+      const calcVal = (svgY) => Math.max(0, Math.min(100, Math.round(((104 - svgY) / 84) * 100)));
       const applyVisual = () => {
-        const ys = curPts.map((v) => (82 - (v / 100) * 68).toFixed(1));
-        if (area) area.setAttribute('d', `M 32 82 L 44 82 L 92 ${ys[0]} L 157 ${ys[1]} L 222 ${ys[2]} L 222 82 Z`);
-        if (line) line.setAttribute('points', `32,82 44,82 92,${ys[0]} 157,${ys[1]} 222,${ys[2]}`);
+        const ys = curPts.map((v) => (104 - (v / 100) * 84).toFixed(1));
+        if (area) area.setAttribute('d', `M 36 104 L 54 104 L 116 ${ys[0]} L 206 ${ys[1]} L 296 ${ys[2]} L 296 104 Z`);
+        if (line) line.setAttribute('points', `36,104 54,104 116,${ys[0]} 206,${ys[1]} 296,${ys[2]}`);
         handles.forEach((h, i) => {
-          if (!h) return;
-          h.setAttribute('cy', ys[i]);
-          h.classList.toggle('is-active', i === activeIdx);
+          if (h) {
+            h.setAttribute('cy', ys[i]);
+            h.classList.toggle('is-active', i === activeIdx);
+          }
+          if (halos[i]) {
+            halos[i].setAttribute('cy', ys[i]);
+            halos[i].classList.toggle('is-active', i === activeIdx);
+          }
+          if (hits[i]) {
+            hits[i].setAttribute('cy', ys[i]);
+          }
+          if (ptValLbls[i]) {
+            ptValLbls[i].setAttribute('y', (Number(ys[i]) - 11).toFixed(1));
+            ptValLbls[i].textContent = `${(1 + curPts[i] * 0.04).toFixed(1)}x`;
+          }
         });
         svg.dataset.accelPts = curPts.join(',');
         if (valEl) {
@@ -4757,13 +4792,18 @@ export class StudioApp {
       svg.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         const pt = getSvgCoords(e);
-        let best = 0;
-        let bestDist = Infinity;
-        ptXs.forEach((hx, i) => {
-          const d = Math.abs(pt.x - hx);
-          if (d < bestDist) { bestDist = d; best = i; }
-        });
-        activeIdx = best;
+        const hitAttr = e.target?.dataset?.accelHit ?? e.target?.dataset?.accelPt;
+        if (hitAttr !== undefined) {
+          activeIdx = Number(hitAttr);
+        } else {
+          let best = 0;
+          let bestDist = Infinity;
+          ptXs.forEach((hx, i) => {
+            const d = Math.abs(pt.x - hx);
+            if (d < bestDist) { bestDist = d; best = i; }
+          });
+          activeIdx = best;
+        }
         try { svg.setPointerCapture(e.pointerId); } catch (_) {}
         curPts[activeIdx] = calcVal(pt.y);
         applyVisual();
