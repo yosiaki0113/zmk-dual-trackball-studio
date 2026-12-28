@@ -620,6 +620,9 @@ export class StudioApp {
       this.showToast(err?.message || L('トラックボール設定の復元に失敗しました', 'Failed to restore trackball settings'));
     } finally {
       this._suppressTbUndo = false;
+      if (this.device.rip.dirty || this.device.deadzone.dirty || this.device.tbProf.dirty || this.device.gestures.dirty) {
+        this.startTrackballPreviewTimer();
+      }
       this.render();
     }
   }
@@ -1549,26 +1552,77 @@ export class StudioApp {
     }
   }
 
+  async discardTrackballRamChanges() {
+    const client = this.device.client;
+    if (!client || !this.device.connected) return;
+    if (this.device.rip.dirty && this.device.rip.subsystemIndex !== null) {
+      try { await client.ripDiscardAll(this.device.rip.subsystemIndex); } catch (_) {}
+    }
+    const dz = this.device.deadzone;
+    if (dz.dirty && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
+      try { await client.discardLayerLedConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex); } catch (_) {}
+    }
+    const tp = this.device.tbProf;
+    if (tp.dirty && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
+      try { await client.discardLayerLedConfig(tp.csSubsystemIndex, tp.profSubsystemIndex); } catch (_) {}
+    }
+    const gs = this.device.gestures;
+    if (gs.dirty && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
+      try { await client.discardLayerLedConfig(gs.csSubsystemIndex, gs.gestSubsystemIndex); } catch (_) {}
+    }
+  }
+
+  clearTrackballPreviewTimer() {
+    clearInterval(this.tbRevertInterval);
+    this.tbRevertInterval = null;
+    this.tbRevertRemainingSec = 0;
+  }
+
+  startTrackballPreviewTimer(seconds = 30) {
+    this.clearTrackballPreviewTimer();
+    this.tbRevertRemainingSec = seconds;
+    const updateCountdownDom = () => {
+      const el = this.root?.querySelector('[data-tb-revert-countdown]');
+      if (el) {
+        el.textContent = L(
+          `● 未保存の変更あり（RAMに仮反映中・残り ${this.tbRevertRemainingSec} 秒で元に戻ります）`,
+          `● Unsaved changes (RAM preview — reverting in ${this.tbRevertRemainingSec}s)`
+        );
+      }
+    };
+    this.tbRevertInterval = setInterval(async () => {
+      if (!this.device.connected) {
+        this.clearTrackballPreviewTimer();
+        return;
+      }
+      const tbDirty = Boolean(
+        this.device.rip.dirty ||
+        this.device.deadzone.dirty ||
+        this.device.tbProf.dirty ||
+        this.device.gestures.dirty
+      );
+      if (!tbDirty) {
+        this.clearTrackballPreviewTimer();
+        return;
+      }
+      this.tbRevertRemainingSec -= 1;
+      if (this.tbRevertRemainingSec <= 0) {
+        this.clearTrackballPreviewTimer();
+        await this.discardTrackballRamChanges();
+        await this.loadCustomRuntimeSubsystems();
+        this.showToast(L('30秒経過したため、トラックボール設定を保存済みの状態に戻しました', '30s elapsed — reverted unsaved trackball settings'));
+        return;
+      }
+      updateCountdownDom();
+    }, 1000);
+  }
+
   async reloadFromDevice() {
     const client = this.device.client;
     if (!client || !this.device.connected) return;
+    this.clearTrackballPreviewTimer();
     try {
-      // Discard unsaved RAM edits on the keyboard for trackball subsystems so reload restores Flash values
-      if (this.device.rip.dirty && this.device.rip.subsystemIndex !== null) {
-        try { await client.ripDiscardAll(this.device.rip.subsystemIndex); } catch (_) {}
-      }
-      const dz = this.device.deadzone;
-      if (dz.dirty && dz.csSubsystemIndex !== null && dz.dzSubsystemIndex !== null) {
-        try { await client.discardLayerLedConfig(dz.csSubsystemIndex, dz.dzSubsystemIndex); } catch (_) {}
-      }
-      const tp = this.device.tbProf;
-      if (tp.dirty && tp.csSubsystemIndex !== null && tp.profSubsystemIndex !== null) {
-        try { await client.discardLayerLedConfig(tp.csSubsystemIndex, tp.profSubsystemIndex); } catch (_) {}
-      }
-      const gs = this.device.gestures;
-      if (gs.dirty && gs.csSubsystemIndex !== null && gs.gestSubsystemIndex !== null) {
-        try { await client.discardLayerLedConfig(gs.csSubsystemIndex, gs.gestSubsystemIndex); } catch (_) {}
-      }
+      await this.discardTrackballRamChanges();
     } catch (_) {
       // continue to reload
     }
@@ -1633,6 +1687,7 @@ export class StudioApp {
 
   scheduleDeadzoneAutoSave() {
     clearTimeout(this.dzAutoSaveTimer);
+    this.startTrackballPreviewTimer();
   }
 
   async saveDeadzoneToDevice() {
@@ -1805,6 +1860,7 @@ export class StudioApp {
 
   scheduleTbProfAutoSave() {
     clearTimeout(this.tbProfAutoSaveTimer);
+    this.startTrackballPreviewTimer();
   }
 
   async saveTbProfToDevice() {
@@ -1881,6 +1937,7 @@ export class StudioApp {
 
   scheduleGestureAutoSave() {
     clearTimeout(this.gestAutoSaveTimer);
+    this.startTrackballPreviewTimer();
   }
 
   async saveGesturesToDevice() {
@@ -2268,13 +2325,15 @@ export class StudioApp {
     }
   }
 
-  // Live trackball changes go to RAM right away; flash is written explicitly when the user clicks Save.
+  // Live trackball changes go to RAM right away for 30s preview; flash is written when the user clicks Save.
   scheduleRipAutoSave() {
     clearTimeout(this.ripAutoSaveTimer);
+    this.startTrackballPreviewTimer();
   }
 
   async saveAllTrackballSettings() {
     if (!this.device.connected) return;
+    this.clearTrackballPreviewTimer();
     const tasks = [];
     if (this.device.rip.dirty) tasks.push(() => this.saveRipToFlash());
     if (this.device.deadzone.dirty) tasks.push(() => this.saveDeadzoneToDevice());
@@ -2369,6 +2428,7 @@ export class StudioApp {
   }
 
   async disconnectDevice() {
+    this.clearTrackballPreviewTimer();
     clearTimeout(this.ripAutoSaveTimer);
     clearTimeout(this.ledAutoSaveTimer);
     clearTimeout(this.dzAutoSaveTimer);
@@ -2377,21 +2437,9 @@ export class StudioApp {
     if (this.device.layerLed?.dirty) {
       try { await this.saveLayerLedToDevice(); } catch (_) { /* best effort before disconnect */ }
     }
-    if (this.device.deadzone?.dirty) {
-      try { await this.saveDeadzoneToDevice(); } catch (_) { /* best effort before disconnect */ }
-    }
-    if (this.device.tbProf?.dirty) {
-      try { await this.saveTbProfToDevice(); } catch (_) { /* best effort before disconnect */ }
-    }
-    if (this.device.gestures?.dirty) {
-      try { await this.saveGesturesToDevice(); } catch (_) { /* best effort before disconnect */ }
-    }
     clearTimeout(this.holdTapAutoSaveTimer);
     if (this.device.rtHoldTap?.pending) {
       try { await this.flushHoldTapAutoSave(); } catch (_) { /* best effort before disconnect */ }
-    }
-    if (this.device.rip?.dirty) {
-      try { await this.saveRipToFlash(); } catch (_) { /* best effort before disconnect */ }
     }
     if (this.device.client) {
       await this.device.client.disconnect();
@@ -3270,7 +3318,7 @@ export class StudioApp {
               ${tbSaving
                 ? `<span style="color:var(--cyan); font-weight:600; font-size:12px;">${L('保存中…', 'Saving…')}</span>`
                 : (tbDirty
-                  ? `<span style="color:var(--amber, #d97706); font-weight:600; font-size:12px;">${L('● 未保存の変更あり（RAMに仮反映中）', '● Unsaved changes (live in RAM)')}</span>`
+                  ? `<span data-tb-revert-countdown style="color:var(--amber, #d97706); font-weight:600; font-size:12px;">${L(`● 未保存の変更あり（RAMに仮反映中・残り ${this.tbRevertRemainingSec || 30} 秒で元に戻ります）`, `● Unsaved changes (RAM preview — reverting in ${this.tbRevertRemainingSec || 30}s)`)}</span>`
                   : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 実機Flashと同期済み', '✓ Synced with flash')}</span>`)
               }
             </div>
