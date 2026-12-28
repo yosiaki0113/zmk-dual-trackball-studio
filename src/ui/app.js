@@ -1403,9 +1403,8 @@ export class StudioApp {
     await this.updateAccelCurve(side, [Math.round(val * 7 / 40), Math.round(val * 21 / 40), val]);
   }
 
-  scheduleDeadzoneAutoSave(delayMs = 800) {
+  scheduleDeadzoneAutoSave() {
     clearTimeout(this.dzAutoSaveTimer);
-    this.dzAutoSaveTimer = setTimeout(() => this.saveDeadzoneToDevice(), delayMs);
   }
 
   async saveDeadzoneToDevice() {
@@ -1564,9 +1563,8 @@ export class StudioApp {
     }
   }
 
-  scheduleTbProfAutoSave(delayMs = 800) {
+  scheduleTbProfAutoSave() {
     clearTimeout(this.tbProfAutoSaveTimer);
-    this.tbProfAutoSaveTimer = setTimeout(() => this.saveTbProfToDevice(), delayMs);
   }
 
   async saveTbProfToDevice() {
@@ -1638,9 +1636,8 @@ export class StudioApp {
     this.render();
   }
 
-  scheduleGestureAutoSave(delayMs = 800) {
+  scheduleGestureAutoSave() {
     clearTimeout(this.gestAutoSaveTimer);
-    this.gestAutoSaveTimer = setTimeout(() => this.saveGesturesToDevice(), delayMs);
   }
 
   async saveGesturesToDevice() {
@@ -2026,11 +2023,26 @@ export class StudioApp {
     }
   }
 
-  // Live trackball changes go to RAM right away; flash is written automatically after a short
-  // pause so that dragging a value or typing a number causes one flash write, not dozens.
-  scheduleRipAutoSave(delayMs = 1200) {
+  // Live trackball changes go to RAM right away; flash is written explicitly when the user clicks Save.
+  scheduleRipAutoSave() {
     clearTimeout(this.ripAutoSaveTimer);
-    this.ripAutoSaveTimer = setTimeout(() => this.saveRipToFlash(), delayMs);
+  }
+
+  async saveAllTrackballSettings() {
+    if (!this.device.connected) return;
+    const tasks = [];
+    if (this.device.rip.dirty) tasks.push(() => this.saveRipToFlash());
+    if (this.device.deadzone.dirty) tasks.push(() => this.saveDeadzoneToDevice());
+    if (this.device.tbProf.dirty) tasks.push(() => this.saveTbProfToDevice());
+    if (this.device.gestures.dirty) tasks.push(() => this.saveGesturesToDevice());
+    if (tasks.length === 0) return;
+    for (const run of tasks) {
+      await run();
+    }
+    const stillDirty = this.device.rip.dirty || this.device.deadzone.dirty || this.device.tbProf.dirty || this.device.gestures.dirty;
+    if (!stillDirty) {
+      this.showToast(L('トラックボール設定をキーボードに保存しました', 'Saved trackball settings to keyboard'));
+    }
   }
 
   async saveRipToFlash() {
@@ -3004,6 +3016,8 @@ export class StudioApp {
 
     if (this.device.connected && rip.supported) {
       const procs = rip.processors || [];
+      const tbDirty = Boolean(rip.dirty || this.device.deadzone.dirty || this.device.tbProf.dirty || this.device.gestures.dirty);
+      const tbSaving = Boolean(rip.saving || this.device.deadzone.saving || this.device.tbProf.saving || this.device.gestures.saving);
       return `
         <div class="rip-panel">
           <div class="row-between" style="flex-wrap:wrap; gap:10px;">
@@ -3012,10 +3026,17 @@ export class StudioApp {
                 <span class="dot" style="background:var(--emerald)"></span>
                 ${L(`実機トラックボール ライブ接続中 (cormoran_rip / ${procs.length}基検出)`, `Live trackball connection (cormoran_rip / ${procs.length} detected)`)}
               </span>
-              ${rip.dirty || rip.saving
+              ${tbSaving
                 ? `<span style="color:var(--cyan); font-weight:600; font-size:12px;">${L('保存中…', 'Saving…')}</span>`
-                : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 変更は自動で保存されます', '✓ Changes are saved automatically')}</span>`
+                : (tbDirty
+                  ? `<span style="color:var(--amber, #d97706); font-weight:600; font-size:12px;">${L('● 未保存の変更あり（RAMに仮反映中）', '● Unsaved changes (live in RAM)')}</span>`
+                  : `<span style="color:var(--emerald); font-weight:600; font-size:12px;">${L('✓ 実機Flashと同期済み', '✓ Synced with flash')}</span>`)
               }
+            </div>
+            <div class="row-gap">
+              <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="rip-save-all" ${!tbDirty || tbSaving ? 'disabled' : ''}>
+                ${tbSaving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
+              </button>
             </div>
           </div>
 
@@ -3084,16 +3105,18 @@ export class StudioApp {
                         const ax = (44 + 34 * Math.cos(arcRad)).toFixed(1);
                         const ay = (44 + 34 * Math.sin(arcRad)).toFixed(1);
                         const rotArcPath = rotDeg === 0 ? '' : `M 44 10 A 34 34 0 0 ${rotDeg > 0 ? 1 : 0} ${ax} ${ay}`;
-                        const rotTicks = [0, 45, 90, 135, 180, 225, 270, 315].map((d) => {
+                        const rotTicks = Array.from({ length: 24 }, (_, idx) => idx * 15).map((d) => {
                           const r = (d - 90) * Math.PI / 180;
                           const isCard = d % 90 === 0;
-                          const r1 = isCard ? 31 : 32.5;
+                          const isMajor = !isCard && d % 45 === 0;
+                          const r1 = isCard ? 30.5 : (isMajor ? 32 : 33.8);
                           const r2 = 37;
                           const x1 = (44 + r1 * Math.cos(r)).toFixed(1);
                           const y1 = (44 + r1 * Math.sin(r)).toFixed(1);
                           const x2 = (44 + r2 * Math.cos(r)).toFixed(1);
                           const y2 = (44 + r2 * Math.sin(r)).toFixed(1);
-                          return `<line class="rot-dial-tick ${isCard ? 'is-cardinal' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`;
+                          const cls = isCard ? 'is-cardinal' : (isMajor ? 'is-major' : '');
+                          return `<line class="rot-dial-tick ${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`;
                         }).join('');
                         const speedMaxBar = isScrollTab ? 100 : 400;
                         const speedBarVal = Math.max(1, Math.min(speedMaxBar, Math.round(Number(prof.speedPct) || 100)));
@@ -3137,11 +3160,11 @@ export class StudioApp {
 
                             <div class="tb-tile numpad-anchor">
                               <div class="row-between" style="margin-bottom:6px;">
-                                <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。ダイヤルは45°刻みで吸着し、数値の直接入力や ±45° ボタンでも調整できます。', 'Rotates sensor axes (-180° to 180°). Dial magnetically snaps to 45° steps, or type directly / use ±45° buttons.')}">${L('回転角度', 'Rotation')}</label>
+                                <label class="tb-tile-label tb-tip tb-tip-label" style="margin-bottom:0;" data-tip="${L('センサーの傾きを補正する回転角度（-180°〜180°）。ダイヤルは15°刻みで吸着し、数値の直接入力や ±15° ボタンでも調整できます。', 'Rotates sensor axes (-180° to 180°). Dial magnetically snaps to 15° steps, or type directly / use ±15° buttons.')}">${L('回転角度', 'Rotation')}</label>
                                 <div class="rot-step-group">
-                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="-45" title="${L('-45°回転', 'Rotate -45°')}">-45°</button>
+                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="-15" title="${L('-15°回転', 'Rotate -15°')}">-15°</button>
                                   <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-reset="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" title="${L('0°に戻す', 'Reset to 0°')}">0°</button>
-                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="45" title="${L('+45°回転', 'Rotate +45°')}">+45°</button>
+                                  <button type="button" class="btn btn-sm rip-rot-zero" data-rip-rot-step="${p.id}" data-rip-side="${side}" data-rip-mode-key="${activeSubTab}" data-step="15" title="${L('+15°回転', 'Rotate +15°')}">+15°</button>
                                 </div>
                               </div>
                               <div class="rot-dial-wrap">
@@ -3167,7 +3190,7 @@ export class StudioApp {
                                            value="${this.ui.ripNumpad?.procId === p.id && this.ui.ripNumpad?.field === 'rot' && this.ui.ripNumpad?.modeKey === activeSubTab ? escapeHtml(this.ui.ripNumpad.value) : rotDeg}" />
                                     <span class="rot-deg-unit">°</span>
                                   </div>
-                                  <span class="rot-snap-hint">${L('45°刻み吸着', '45° snap')}</span>
+                                  <span class="rot-snap-hint">${L('15°刻み吸着', '15° snap')}</span>
                                 </div>
                               </div>
                               ${this.ui.ripNumpad?.modeKey === activeSubTab ? this.renderRipNumpad(p.id, 'rot') : ''}
@@ -4473,6 +4496,7 @@ export class StudioApp {
     });
 
     q('[data-action="rip-reload"]')?.addEventListener('click', () => this.loadRipFromDevice());
+    q('[data-action="rip-save-all"]')?.addEventListener('click', () => this.saveAllTrackballSettings());
     qAll('[data-rip-reset]').forEach((btn) => {
       btn.addEventListener('click', () => this.resetRipProcessor(Number(btn.dataset.ripReset)));
     });
@@ -4594,7 +4618,7 @@ export class StudioApp {
         const step = Number(btn.dataset.step) || 0;
         const prof = this.device.tbProf[side]?.[modeKey];
         const cur = Math.round(Number(prof?.rotationDegrees) || 0);
-        let next = Math.round((cur + step) / 45) * 45;
+        let next = Math.round((cur + step) / 15) * 15;
         if (next > 180) next -= 360;
         if (next < -180) next += 360;
         this.updateTrackballProfileField(id, side, modeKey, { rotationDegrees: next });
@@ -4617,9 +4641,9 @@ export class StudioApp {
         let deg = Math.round(Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90);
         if (deg > 180) deg -= 360;
         if (deg < -180) deg += 360;
-        const nearest45 = Math.round(deg / 45) * 45;
-        if (Math.abs(deg - nearest45) <= 6) {
-          deg = nearest45;
+        const nearest15 = Math.round(deg / 15) * 15;
+        if (Math.abs(deg - nearest15) <= 5) {
+          deg = nearest15;
           if (deg > 180) deg = 180;
           if (deg < -180) deg = -180;
         }

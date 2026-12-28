@@ -2706,13 +2706,18 @@ input[type="checkbox"] {
 }
 
 .rot-dial-tick {
-  stroke: rgba(0, 113, 227, 0.35);
-  stroke-width: 1.4;
+  stroke: rgba(0, 0, 0, 0.16);
+  stroke-width: 1.1;
   stroke-linecap: round;
 }
 
+.rot-dial-tick.is-major {
+  stroke: rgba(0, 113, 227, 0.42);
+  stroke-width: 1.5;
+}
+
 .rot-dial-tick.is-cardinal {
-  stroke: rgba(29, 29, 31, 0.42);
+  stroke: rgba(29, 29, 31, 0.48);
   stroke-width: 1.9;
 }
 
