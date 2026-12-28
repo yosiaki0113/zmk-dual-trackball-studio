@@ -14,7 +14,8 @@ import {
   getKeyLabel,
   getPickerKeycodes,
   isPickerKeycodeActive,
-  splitModWrappers
+  splitModWrappers,
+  textToMacroSteps
 } from '../keymap/keycodes.js';
 import { createStandardPreset } from '../keymap/presets.js';
 import { generateZmkConf, generateZmkKeymap } from '../keymap/zmkGenerator.js';
@@ -3965,6 +3966,20 @@ export class StudioApp {
                 </button>
               </div>
             </div>
+            <div class="macro-text-box">
+              <div class="row-between" style="margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+                <label class="field-label" style="margin-bottom:0;" for="macro-text-input">
+                  ${L(`テキスト入力から一括作成（配列: ${osLayout === 'us' ? 'US' : 'JIS'} / 半角英数・記号・改行対応）`, `Type text to generate steps (${osLayout === 'us' ? 'US' : 'JIS'} layout / ASCII & newline)`)}
+                </label>
+                <span class="muted" style="font-size:11px;" data-macro-text-count>0 ${L('文字', 'chars')}</span>
+              </div>
+              <textarea id="macro-text-input" class="macro-text-input" rows="2" data-macro-text-input
+                        placeholder="${L('例: hello@example.com や定型文を入力…', 'e.g. hello@example.com ...')}"></textarea>
+              <div class="row-gap" style="margin-top:8px; justify-content:flex-end;">
+                <button type="button" class="btn btn-sm" data-action="macro-text-append">${L('+ 末尾に追加', '+ Append steps')}</button>
+                <button type="button" class="btn btn-sm btn-primary" data-action="macro-text-replace">${L('テキストで上書き', 'Replace with text')}</button>
+              </div>
+            </div>
             <div class="field">
               <label class="field-label">
                 ${L(`ステップ (キーマップ・コンボからは「マクロ (&amp;macro) → Slot ${activeMacro.rtSlot}」で割り当てできます)`, `Steps (assign from the keymap or combos with "Macro (&amp;macro) → Slot ${activeMacro.rtSlot}")`)}
@@ -5454,6 +5469,38 @@ export class StudioApp {
     });
 
     // Macros
+    const applyMacroText = (mode) => {
+      const textarea = q('[data-macro-text-input]');
+      const raw = textarea ? textarea.value : '';
+      if (!raw) {
+        this.showToast(L('変換するテキストを入力してください', 'Enter text to convert'));
+        return;
+      }
+      const osLayout = this.config.meta?.osLayout || 'jis';
+      const { steps, skipped } = textToMacroSteps(raw, osLayout);
+      if (steps.length === 0) {
+        this.showToast(L('変換できる半角英数・記号がありません（日本語の全角文字は直接送信できません）', 'No convertible ASCII characters found'));
+        return;
+      }
+      this.commitChange((c) => {
+        const m = c.macros.find((x) => x.id === this.ui.editingMacroId);
+        if (!m) return;
+        m.steps = mode === 'replace' ? steps : [...(m.steps || []), ...steps];
+      });
+      this.ui.editingMacroStepIdx = null;
+      this.render();
+      if (skipped.length > 0) {
+        this.showToast(L(`${steps.length} ステップに変換しました（全角など ${skipped.length} 文字はスキップ）`, `Converted ${steps.length} steps (${skipped.length} unsupported chars skipped)`));
+      } else {
+        this.showToast(L(`${steps.length} ステップに変換しました`, `Converted ${steps.length} steps`));
+      }
+    };
+    q('[data-macro-text-input]')?.addEventListener('input', (e) => {
+      const cntEl = q('[data-macro-text-count]');
+      if (cntEl) cntEl.textContent = `${e.target.value.length} ${L('文字', 'chars')}`;
+    });
+    q('[data-action="macro-text-append"]')?.addEventListener('click', () => applyMacroText('append'));
+    q('[data-action="macro-text-replace"]')?.addEventListener('click', () => applyMacroText('replace'));
     q('[data-action="rt-save-macro"]')?.addEventListener('click', () => {
       const activeMacro = this.getActiveMacro();
       if (activeMacro) this.saveRtMacroToDevice(activeMacro);

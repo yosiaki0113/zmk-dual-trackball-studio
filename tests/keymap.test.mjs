@@ -10,7 +10,8 @@ import {
   isPickerKeycodeActive,
   normalizeKeycode,
   searchPickerKeycodes,
-  splitModWrappers
+  splitModWrappers,
+  textToMacroSteps
 } from '../src/keymap/keycodes.js';
 import { createStandardPreset, createScreenshotBasePreset } from '../src/keymap/presets.js';
 import { generateZmkConf, generateZmkKeymap } from '../src/keymap/zmkGenerator.js';
@@ -174,4 +175,18 @@ test('isPickerKeycodeActive keeps base key highlighted across all Shift/Ctrl/Alt
   assert.equal(isPickerKeycodeActive('LC(LS(INT3))', 'INT3', jisSymbols), false);
   assert.equal(isPickerKeycodeActive('LC(INT3)', 'INT3', jisSymbols), true);
   assert.equal(isPickerKeycodeActive('LC(INT3)', 'LS(INT3)', jisSymbols), false);
+});
+
+test('textToMacroSteps converts ASCII strings accurately for JIS and US layouts', () => {
+  const jis = textToMacroSteps('Hi@a_1=\n', 'jis');
+  assert.deepEqual(jis.skipped, []);
+  assert.deepEqual(jis.steps.map((s) => s.key), ['LS(H)', 'I', 'LBKT', 'A', 'LS(INT1)', 'N1', 'UNDER', 'RET']);
+
+  const us = textToMacroSteps('Hi@a_1=\n', 'us');
+  assert.deepEqual(us.skipped, []);
+  assert.deepEqual(us.steps.map((s) => s.key), ['LS(H)', 'I', 'AT', 'A', 'UNDER', 'N1', 'EQUAL', 'RET']);
+
+  const mixed = textToMacroSteps('okあ!', 'jis');
+  assert.deepEqual(mixed.steps.map((s) => s.key), ['O', 'K', 'EXCL']);
+  assert.deepEqual(mixed.skipped, ['あ']);
 });

@@ -737,3 +737,46 @@ export function eventToZmkKeycode(e) {
   if (e.key && mapByKey[e.key]) return mapByKey[e.key];
   return null;
 }
+
+const JIS_CHAR_TO_KEYCODE = {
+  ' ': 'SPACE', '\t': 'TAB', '\n': 'RET',
+  '-': 'MINUS', '^': 'EQUAL', '¥': 'INT3', '\\': 'INT1',
+  '@': 'LBKT', '[': 'RBKT', ']': 'BSLH', ';': 'SEMI', ':': 'SQT',
+  ',': 'COMMA', '.': 'DOT', '/': 'FSLH',
+  '!': 'EXCL', '"': 'AT', '#': 'HASH', '$': 'DLLR', '%': 'PRCNT',
+  '&': 'CARET', "'": 'AMPS', '(': 'ASTRK', ')': 'LPAR',
+  '=': 'UNDER', '~': 'PLUS', '|': 'LS(INT3)',
+  '`': 'LBRC', '{': 'RBRC', '}': 'PIPE', '+': 'COLON', '*': 'DQT',
+  '<': 'LT', '>': 'GT', '?': 'QMARK', '_': 'LS(INT1)'
+};
+
+const US_CHAR_TO_KEYCODE = {
+  ' ': 'SPACE', '\t': 'TAB', '\n': 'RET',
+  '-': 'MINUS', '=': 'EQUAL', '[': 'LBKT', ']': 'RBKT', '\\': 'BSLH',
+  ';': 'SEMI', "'": 'SQT', '`': 'GRAVE', ',': 'COMMA', '.': 'DOT', '/': 'FSLH',
+  '!': 'EXCL', '@': 'AT', '#': 'HASH', '$': 'DLLR', '%': 'PRCNT',
+  '^': 'CARET', '&': 'AMPS', '*': 'ASTRK', '(': 'LPAR', ')': 'RPAR',
+  '_': 'UNDER', '+': 'PLUS', '{': 'LBRC', '}': 'RBRC', '|': 'PIPE',
+  ':': 'COLON', '"': 'DQT', '~': 'TILDE', '<': 'LT', '>': 'GT', '?': 'QMARK'
+};
+
+export function textToMacroSteps(text, osLayout = 'jis') {
+  const symMap = osLayout === 'us' ? US_CHAR_TO_KEYCODE : JIS_CHAR_TO_KEYCODE;
+  const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const steps = [];
+  const skipped = [];
+  for (const ch of normalized) {
+    if (ch >= 'a' && ch <= 'z') {
+      steps.push({ action: 'tap', key: ch.toUpperCase() });
+    } else if (ch >= 'A' && ch <= 'Z') {
+      steps.push({ action: 'tap', key: `LS(${ch})` });
+    } else if (ch >= '0' && ch <= '9') {
+      steps.push({ action: 'tap', key: `N${ch}` });
+    } else if (symMap[ch]) {
+      steps.push({ action: 'tap', key: symMap[ch] });
+    } else {
+      skipped.push(ch);
+    }
+  }
+  return { steps, skipped };
+}
