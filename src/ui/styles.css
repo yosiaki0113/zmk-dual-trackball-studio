@@ -1343,6 +1343,7 @@ input[type="checkbox"] {
 }
 
 .mini-key {
+  position: relative;
   border-radius: 5px;
   border: 1px solid rgba(0, 0, 0, 0.11);
   background: #ffffff;
@@ -1360,6 +1361,79 @@ input[type="checkbox"] {
   border-color: var(--accent);
   color: #ffffff;
   font-weight: 700;
+}
+
+.combo-shared-stage {
+  margin-bottom: 16px;
+  padding: 16px 20px;
+}
+
+.combo-shared-kb {
+  gap: 24px;
+  padding: 14px;
+  background: #f8f9fb;
+}
+
+.combo-shared-half {
+  grid-template-columns: repeat(6, 38px);
+  grid-template-rows: repeat(4, 34px);
+  gap: 5px;
+}
+
+.combo-shared-key {
+  width: 38px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.combo-shared-key:hover {
+  border-color: rgba(0, 113, 227, 0.45);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(0, 113, 227, 0.12);
+}
+
+.combo-shared-key.active {
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.3);
+}
+
+.mini-key-combo-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  pointer-events: none;
+}
+
+.mini-key.active .mini-key-combo-dot {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.92);
+}
+
+.combo-dot-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.mini-key-combo-dot-inline {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
 }
 
 /* Code Output — Apple Developer Docs Crisp Dark Code Block */

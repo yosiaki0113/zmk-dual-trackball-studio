@@ -3813,21 +3813,42 @@ export class StudioApp {
     const osLayout = this.config.meta?.osLayout || 'jis';
 
     const editablePos = Boolean(this.device.rtCombos.editablePositions);
+    const enabledKeyMap = new Map();
+    for (const c of combos) {
+      if (c.enabled === false) continue;
+      for (const pos of (c.positions || [])) {
+        if (!enabledKeyMap.has(pos)) enabledKeyMap.set(pos, []);
+        enabledKeyMap.get(pos).push(c.rtIndex);
+      }
+    }
+
     const renderComboMiniHalf = (half, selectedPos) => KEY_LAYOUT.filter((k) => k.half === half).map((k) => {
       const disp = getBindingDisplay(this.config.layers[0]?.bindings?.[k.id], this.config.layers, osLayout);
       const isSelected = selectedPos.has(k.id);
+      const usedByCombos = enabledKeyMap.get(k.id) || [];
+      const hasEnabledDot = usedByCombos.length > 0;
+      const dotHtml = hasEnabledDot ? '<span class="mini-key-combo-dot" aria-hidden="true"></span>' : '';
+      const tipText = hasEnabledDot
+        ? `#${k.id} (${disp.tap || k.id}) — ${L(`有効コンボ: #${usedByCombos.join(', #')}`, `Active combo: #${usedByCombos.join(', #')}`)}`
+        : `#${k.id} (${disp.tap || k.id})`;
       if (editablePos) {
         return `
-          <button type="button" class="mini-key ${isSelected ? 'active' : ''}"
+          <button type="button" class="mini-key combo-shared-key ${isSelected ? 'active' : ''} ${hasEnabledDot ? 'has-combo-dot' : ''}"
                   data-combo-pos="${k.id}"
-                  style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; ${isSelected ? '' : 'opacity:0.65;'}"
-                  title="#${k.id} (${escapeHtml(disp.tap || String(k.id))})">${escapeHtml(disp.tap || String(k.id))}</button>
+                  style="grid-column:${k.col + 1}; grid-row:${k.row + 1};"
+                  title="${escapeHtml(tipText)}">
+            <span>${escapeHtml(disp.tap || String(k.id))}</span>
+            ${dotHtml}
+          </button>
         `;
       }
       return `
-        <span class="mini-key ${isSelected ? 'active' : ''}"
-              style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:default; ${isSelected ? '' : 'opacity:0.55;'}"
-              title="#${k.id}">${escapeHtml(disp.tap || String(k.id))}</span>
+        <span class="mini-key combo-shared-key ${isSelected ? 'active' : ''} ${hasEnabledDot ? 'has-combo-dot' : ''}"
+              style="grid-column:${k.col + 1}; grid-row:${k.row + 1}; cursor:default;"
+              title="${escapeHtml(tipText)}">
+          <span>${escapeHtml(disp.tap || String(k.id))}</span>
+          ${dotHtml}
+        </span>
       `;
     }).join('');
 
@@ -3839,13 +3860,35 @@ export class StudioApp {
       : null;
     const isComboDirty = Boolean(activeCombo) && (
       !baseCombo
+      || Boolean(activeCombo.enabled !== false) !== Boolean(baseCombo.enabled !== false)
       || JSON.stringify(activeCombo.positions || []) !== JSON.stringify(baseCombo.positions || [])
       || Number(activeCombo.timeoutMs) !== Number(baseCombo.timeoutMs)
       || JSON.stringify([...(activeCombo.layers || [])].sort((a, b) => a - b)) !== JSON.stringify([...(baseCombo.layers || [])].sort((a, b) => a - b))
       || formatBindingZmk(activeCombo.binding) !== formatBindingZmk(baseCombo.binding)
     );
+    const canEnableAndSave = Boolean(activeCombo) && !this.device.rtCombos.saving && (isComboDirty || activeCombo.enabled === false);
 
     return `
+      ${activeCombo ? `
+        <div class="panel combo-shared-stage">
+          <div class="row-between" style="margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+            <div class="row-gap">
+              <strong style="font-size:13px;">${editablePos
+                ? L('同時押しキー（2〜4キーをクリックして選択）', 'Combo keys (click 2–4 keys)')
+                : L('同時押しキー（新ファームウェア書き込み後に編集可能）', 'Combo keys (editable after flashing updated firmware)')}</strong>
+              <span class="pill">${L(`編集中: コンボ #${activeCombo.rtIndex}`, `Editing: Combo #${activeCombo.rtIndex}`)}</span>
+            </div>
+            <span class="combo-dot-legend">
+              <span class="mini-key-combo-dot-inline" aria-hidden="true"></span>
+              ${L('有効コンボ登録キー', 'Used by enabled combo')}
+            </span>
+          </div>
+          <div class="mini-keyboard combo-shared-kb">
+            <div class="mini-half combo-shared-half">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
+            <div class="mini-half combo-shared-half">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
+          </div>
+        </div>
+      ` : ''}
       <div class="split-layout">
         <aside class="panel slot-sidebar">
           <div class="panel-title">
@@ -3890,6 +3933,9 @@ export class StudioApp {
                 <button type="button" class="btn btn-sm btn-success nav-save-btn key-save-btn" data-action="rt-save-combo" ${!isComboDirty || this.device.rtCombos.saving ? 'disabled' : ''}>
                   ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('保存', 'Save')}
                 </button>
+                <button type="button" class="btn btn-sm btn-primary key-save-btn" data-action="rt-enable-save-combo" ${!canEnableAndSave ? 'disabled' : ''}>
+                  ${this.device.rtCombos.saving ? L('保存中…', 'Saving…') : L('有効して保存', 'Enable & Save')}
+                </button>
               </div>
             </div>
 
@@ -3906,18 +3952,6 @@ export class StudioApp {
                     return `<button type="button" class="mod-chip ${active ? 'active' : ''}" data-combo-layer-toggle="${idx}">${idx}: ${escapeHtml(l.short)}</button>`;
                   }).join('')}
                 </div>
-              </div>
-            </div>
-
-            <div class="field">
-              <label class="field-label">
-                ${editablePos
-                  ? L('同時押しキー（2〜4キーをクリックして選択）', 'Combo keys (click 2–4 keys)')
-                  : L('同時押しキー（新ファームウェア書き込み後に編集可能）', 'Combo keys (editable after flashing updated firmware)')}
-              </label>
-              <div class="mini-keyboard">
-                <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
-                <div class="mini-half" style="grid-template-columns:repeat(6,26px);grid-template-rows:repeat(4,26px);">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
               </div>
             </div>
 
@@ -5451,6 +5485,14 @@ export class StudioApp {
       btn.addEventListener('click', () => {
         const activeCombo = this.getActiveCombo();
         if (activeCombo) this.saveRtComboToDevice(activeCombo);
+      });
+    });
+    qAll('[data-action="rt-enable-save-combo"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const activeCombo = this.getActiveCombo();
+        if (!activeCombo) return;
+        activeCombo.enabled = true;
+        this.saveRtComboToDevice(activeCombo);
       });
     });
     q('[data-action="rt-reset-combo"]')?.addEventListener('click', () => {
