@@ -3869,26 +3869,6 @@ export class StudioApp {
     const canEnableAndSave = Boolean(activeCombo) && !this.device.rtCombos.saving && (isComboDirty || activeCombo.enabled === false);
 
     return `
-      ${activeCombo ? `
-        <div class="panel combo-shared-stage">
-          <div class="row-between" style="margin-bottom:10px; gap:10px; flex-wrap:wrap;">
-            <div class="row-gap">
-              <strong style="font-size:13px;">${editablePos
-                ? L('同時押しキー（2〜4キーをクリックして選択）', 'Combo keys (click 2–4 keys)')
-                : L('同時押しキー（新ファームウェア書き込み後に編集可能）', 'Combo keys (editable after flashing updated firmware)')}</strong>
-              <span class="pill">${L(`編集中: コンボ #${activeCombo.rtIndex}`, `Editing: Combo #${activeCombo.rtIndex}`)}</span>
-            </div>
-            <span class="combo-dot-legend">
-              <span class="mini-key-combo-dot-inline" aria-hidden="true"></span>
-              ${L('有効コンボ登録キー', 'Used by enabled combo')}
-            </span>
-          </div>
-          <div class="mini-keyboard combo-shared-kb">
-            <div class="mini-half combo-shared-half">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
-            <div class="mini-half combo-shared-half">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
-          </div>
-        </div>
-      ` : ''}
       <div class="split-layout">
         <aside class="panel slot-sidebar">
           <div class="panel-title">
@@ -3924,7 +3904,28 @@ export class StudioApp {
             }).join('')}
           </div>
         </aside>
-        <section class="panel">
+        <div class="combo-right-col">
+          ${activeCombo ? `
+            <div class="panel combo-shared-stage">
+              <div class="row-between" style="margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+                <div class="row-gap">
+                  <strong style="font-size:13px;">${editablePos
+                    ? L('同時押しキー（2〜4キーをクリックして選択）', 'Combo keys (click 2–4 keys)')
+                    : L('同時押しキー（新ファームウェア書き込み後に編集可能）', 'Combo keys (editable after flashing updated firmware)')}</strong>
+                  <span class="pill">${L(`編集中: コンボ #${activeCombo.rtIndex}`, `Editing: Combo #${activeCombo.rtIndex}`)}</span>
+                </div>
+                <span class="combo-dot-legend">
+                  <span class="mini-key-combo-dot-inline" aria-hidden="true"></span>
+                  ${L('有効コンボ登録キー', 'Used by enabled combo')}
+                </span>
+              </div>
+              <div class="mini-keyboard combo-shared-kb">
+                <div class="mini-half combo-shared-half">${renderComboMiniHalf('left', new Set(activeCombo.positions || []))}</div>
+                <div class="mini-half combo-shared-half">${renderComboMiniHalf('right', new Set(activeCombo.positions || []))}</div>
+              </div>
+            </div>
+          ` : ''}
+          <section class="panel">
           ${activeCombo ? `
             <div class="panel-title panel-title-sticky">
               <span>${L(`コンボ #${activeCombo.rtIndex}`, `Combo #${activeCombo.rtIndex}`)}</span>
@@ -3984,7 +3985,8 @@ export class StudioApp {
               </div>
             </div>
           ` : L('<p class="muted">実機からコンボ枠が読み込まれませんでした。上の「🔄 実機再読込」を押してください。</p>', '<p class="muted">No combo slots were loaded from the keyboard. Press "🔄 Reload from keyboard" above.</p>')}
-        </section>
+          </section>
+        </div>
       </div>
     `;
   }

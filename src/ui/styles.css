@@ -1363,8 +1363,15 @@ input[type="checkbox"] {
   font-weight: 700;
 }
 
+.combo-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
 .combo-shared-stage {
-  margin-bottom: 16px;
+  margin-bottom: 0;
   padding: 16px 20px;
 }
 
